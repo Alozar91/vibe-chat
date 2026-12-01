@@ -8,29 +8,41 @@
 
 import { useEffect, useRef } from 'react'
 import { useAuth } from 'react-oidc-context'
-import { Navigate } from 'react-router-dom'
+import { Navigate, useNavigate } from 'react-router-dom'
 import { LoaderCircle } from 'lucide-react'
 
 export function PhoneCallbackPage() {
   const auth = useAuth()
+  const navigate = useNavigate()
   const isPhoneCallback = window.location.search.includes('code=')
   const started = useRef(false)
 
   useEffect(() => {
-    if (!isPhoneCallback || started.current) return
+    if (!isPhoneCallback || started.current || auth.isLoading) return
     started.current = true
-    // убрать чужие для основного клиента code/state из URL
+    // убрать чужой для основного клиента code/state из URL
     window.history.replaceState({}, document.title, window.location.pathname)
-    if (!auth.isLoading) void auth.signinRedirect()
-  }, [isPhoneCallback, auth])
+    if (auth.isAuthenticated) {
+      navigate('/', { replace: true })
+      return
+    }
+    void auth.signinRedirect()
+  }, [isPhoneCallback, auth, navigate])
 
   if (!isPhoneCallback) return <Navigate to="/login" replace />
 
   return (
     <div className="flex h-full items-center justify-center">
-      <div className="flex items-center gap-2 text-muted">
-        <LoaderCircle className="size-4 animate-spin" />
-        Вход по телефону подтверждён — завершаем…
+      <div className="flex flex-col items-center gap-3 text-muted">
+        <div className="flex items-center gap-2">
+          <LoaderCircle className="size-4 animate-spin" />
+          Вход по телефону подтверждён — завершаем…
+        </div>
+        {auth.error && (
+          <a href={window.location.pathname.replace('phone-callback', 'login')} className="text-accent hover:underline">
+            Продолжить вручную
+          </a>
+        )}
       </div>
     </div>
   )
