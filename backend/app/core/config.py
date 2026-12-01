@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     # realm-management/manage-users; пусто — регистрация выключена (503)
     keycloak_admin_client_id: str = "backend-admin"
     keycloak_admin_client_secret: str = ""
+    # Публичный клиент с direct grants (ROPC): автовход после регистрации (§5)
+    # и подтверждение текущего пароля при смене username/пароля (§20.9)
+    keycloak_frontend_client_id: str = "frontend"
 
     # Файлы
     presign_ttl_seconds: int = 3600
@@ -67,6 +70,27 @@ class Settings(BaseSettings):
     # клиент при старте сравнивает свою версию с min_version — меньше: блокирующий экран
     min_app_version: str = ""
     latest_app_version: str = ""
+
+    # Авторизация/привязка по номеру телефона (§20, обратный Flash Call Plusofon).
+    # Пустой fc_account_token и phone_mock=False → функции телефона отключены (503).
+    plusofon_fc_account_token: str = ""  # access_token АККАУНТА Flash Call (не токен ЛК)
+    plusofon_api_base: str = "https://restapi.plusofon.ru"
+    plusofon_client_id: str = "10553"  # постоянный заголовок Client API Plusofon
+    # Публичный URL вебхука (идёт в call-to-auth hook_url): https://домен/chat/api/v1/phone/webhook
+    phone_webhook_url: str = ""
+    # IP-источники вебхука (X-Forwarded-For за системным nginx), запятая-разделённые
+    phone_webhook_allowed_ips: str = "185.54.48.1"
+    # Общий секрет SPI↔бэкенд (конфиг аутентификатора в realm, §20.6)
+    phone_verify_api_key: str = ""
+    # MOCK: звонок не выполняется, подтверждение — POST /phone/dev/simulate (X-Api-Key)
+    phone_mock: bool = False
+    phone_mock_call_number: str = "88003330999"
+    phone_call_ttl_seconds: int = 180
+    phone_rate_limit: int = 5  # стартов верификации на номер за окно
+    phone_rate_window_seconds: int = 600
+    # Окно reuse verified-верификации для мгновенного входа после
+    # регистрации/привязки номера без повторного звонка (§20.8)
+    phone_verify_reuse_seconds: int = 180
 
     # Server selection / self-host (концепция §19): discovery /server/info
     server_name: str = ""  # человекочитаемое имя инсталляции (пусто = клиент покажет hostname)

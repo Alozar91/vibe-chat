@@ -67,6 +67,13 @@ services:
       # latest — неблокирующий баннер «доступна новая версия»
       APP_MIN_APP_VERSION: ${APP_MIN_APP_VERSION:-}
       APP_LATEST_APP_VERSION: ${APP_LATEST_APP_VERSION:-}
+      # Телефон-авторизация (§20): обратный Flash Call Plusofon. Пустой
+      # PLUSOFON_FC_ACCOUNT_TOKEN → 503 на старте верификации (см. server.env.example).
+      APP_PLUSOFON_FC_ACCOUNT_TOKEN: ${PLUSOFON_FC_ACCOUNT_TOKEN:-}
+      APP_PLUSOFON_CLIENT_ID: ${PLUSOFON_CLIENT_ID:-10553}
+      APP_PHONE_WEBHOOK_URL: ${PHONE_WEBHOOK_URL:-}
+      APP_PHONE_VERIFY_API_KEY: ${PHONE_VERIFY_API_KEY:-}
+      APP_PHONE_MOCK: ${PHONE_MOCK:-false}
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')\""]
       interval: 10s
@@ -154,10 +161,14 @@ services:
       # секрет клиента backend-admin — тот же var, что бэкенд берёт как
       # APP_KEYCLOAK_ADMIN_CLIENT_SECRET: realm импортируется с этим секретом
       KC_BACKEND_ADMIN_SECRET: ${KC_BACKEND_ADMIN_SECRET:-change-me-backend-admin-secret}
+      # api-key SPI phone-call-auth (§20): realm-export подставляет ${APP_PHONE_VERIFY_API_KEY}
+      APP_PHONE_VERIFY_API_KEY: ${PHONE_VERIFY_API_KEY:-}
     ports:
       - "127.0.0.1:8081:8080"  # системный nginx → 8444 (server-блок) или напрямую
     volumes:
       - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+      # SPI входа по телефону (§20): клиент frontend-phone + флоу phone-browser
+      - ./keycloak/providers/phone-verify-spi.jar:/opt/keycloak/providers/phone-verify-spi.jar:ro
 
   livekit:
     image: livekit/livekit-server:latest

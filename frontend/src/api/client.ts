@@ -1,6 +1,6 @@
 /** Тонкий fetch-клиент /api/v1: Bearer из OIDC, 401 → silent renew → retry (§5). */
 
-import type { Chat, ChatDetails, ChatMember, Call, CallTokenOut, FileOut, Invite, InviteCreated, Message, User } from './types'
+import type { AuthMethods, Chat, ChatDetails, ChatMember, Call, CallTokenOut, FileOut, Invite, InviteCreated, Me, Message, PhoneVerifyStart, PhoneVerifyStatus, RegisterPhoneComplete, User } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -88,11 +88,22 @@ export const api = {
 // --- Users ---
 
 export const usersApi = {
-  me: () => api.get<User>('/users/me'),
-  updateMe: (patch: Partial<Pick<User, 'display_name' | 'first_name' | 'last_name' | 'email' | 'avatar_file_id' | 'time_display' | 'timezone'>>) =>
-    api.patch<User>('/users/me', patch),
+  me: () => api.get<Me>('/users/me'),
+  updateMe: (patch: Partial<Pick<User, 'display_name' | 'first_name' | 'last_name' | 'email' | 'avatar_file_id' | 'time_display' | 'timezone'>> & Partial<Pick<Me, 'phone_visibility'>>) =>
+    api.patch<Me>('/users/me', patch),
   search: (q: string) => api.get<User[]>('/users', { q }),
   get: (id: string) => api.get<User>(`/users/${id}`),
+  // телефон (§20): verify → poll → bind; unbind отдельно
+  startPhoneVerify: (phone: string) => api.post<PhoneVerifyStart>('/users/me/phone/verify', { phone }),
+  getPhoneVerify: (id: string) => api.get<PhoneVerifyStatus>(`/users/me/phone/verify/${id}`),
+  bindPhone: (verificationId: string) => api.post<Me>('/users/me/phone/bind', { verification_id: verificationId }),
+  unbindPhone: () => api.delete<Me>('/users/me/phone'),
+  // способы входа (§20.9)
+  authMethods: () => api.get<AuthMethods>('/users/me/auth-methods'),
+  changeUsername: (username: string, currentPassword?: string) =>
+    api.put<Me>('/users/me/username', { username, current_password: currentPassword }),
+  changePassword: (newPassword: string, currentPassword?: string) =>
+    api.put<void>('/users/me/password', { new_password: newPassword, current_password: currentPassword }),
 }
 
 // --- Auth (регистрация, без токена) ---
@@ -111,6 +122,32 @@ export interface RegisterPayload {
 export function registerWithInvite(payload: RegisterPayload): Promise<User> {
   // публичный эндпоинт — без Authorization
   return request<User>('POST', '/auth/register', { json: payload })
+}
+
+/** Регистрация по номеру (§20.8): старт → звонок → complete. Правила доступа —
+ * как у обычной регистрации (инвайт-режим/открытая). */
+export function registerPhoneStart(phone: string, inviteCode?: string): Promise<PhoneVerifyStart> {
+  return request<PhoneVerifyStart>('POST', '/auth/register/phone/start', {
+    json: { phone, invite_code: inviteCode || undefined },
+  })
+}
+
+export function registerPhoneStatus(verificationId: string): Promise<PhoneVerifyStatus> {
+  return request<PhoneVerifyStatus>('GET', `/auth/register/phone/status/${verificationId}`)
+}
+
+export function registerPhoneComplete(
+  verificationId: string,
+  displayName?: string,
+  inviteCode?: string,
+): Promise<RegisterPhoneComplete> {
+  return request<RegisterPhoneComplete>('POST', '/auth/register/phone/complete', {
+    json: {
+      verification_id: verificationId,
+      display_name: displayName || undefined,
+      invite_code: inviteCode || undefined,
+    },
+  })
 }
 
 // --- Chats ---

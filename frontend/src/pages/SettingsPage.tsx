@@ -6,6 +6,8 @@ import { useEffect, useState } from 'react'
 import { usersApi } from '@/api/client'
 import type { User } from '@/api/types'
 import { InviteAdminSection } from '@/components/InviteAdminSection'
+import { PhoneAuthSection } from '@/components/PhoneAuthSection'
+import { AuthMethodsSection } from '@/components/AuthMethodsSection'
 
 export function SettingsPage() {
   const me = useQuery({ queryKey: ['me'], queryFn: usersApi.me })
@@ -82,6 +84,10 @@ export function SettingsPage() {
           </div>
         </div>
       </section>
+
+      <AuthMethodsSection />
+
+      <PhoneAuthSection />
 
       <section className="mb-8 max-w-md">
         <h2 className="mb-3 text-sm font-semibold text-muted">Отображение времени</h2>

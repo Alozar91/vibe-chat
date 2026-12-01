@@ -60,10 +60,14 @@ services:
       KC_HOSTNAME: http://localhost:8080
       KC_HOSTNAME_STRICT: "false"
       KC_BACKEND_ADMIN_SECRET: ${KC_BACKEND_ADMIN_SECRET:-change-me-backend-admin-secret}
+      # api-key SPI phone-call-auth (§20): realm-export подставляет ${APP_PHONE_VERIFY_API_KEY}
+      APP_PHONE_VERIFY_API_KEY: ${PHONE_VERIFY_API_KEY:-dev-phone-key}
     ports:
       - "8080:8080"
     volumes:
       - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+      # SPI входа по телефону (§20)
+      - ./keycloak/providers/phone-verify-spi.jar:/opt/keycloak/providers/phone-verify-spi.jar:ro
 
   # ── Звонки (§17): LiveKit SFU ──────────────────────────────────────────
   livekit:
@@ -139,6 +143,10 @@ services:
       APP_LIVEKIT_WS_URL: ws://localhost:7880
       # открытая регистрация без инвайт-кода (§5); dev — включена
       APP_OPEN_REGISTRATION: ${APP_OPEN_REGISTRATION:-true}
+      # Телефон-авторизация (§20): dev — MOCK по умолчанию (звонков нет;
+      # статус — POST /api/v1/phone/dev/simulate, X-Api-Key = PHONE_VERIFY_API_KEY)
+      APP_PHONE_VERIFY_API_KEY: ${PHONE_VERIFY_API_KEY:-dev-phone-key}
+      APP_PHONE_MOCK: ${PHONE_MOCK:-true}
     depends_on:
       postgres:
         condition: service_healthy

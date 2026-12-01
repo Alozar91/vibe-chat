@@ -43,6 +43,7 @@ from app.api.v1 import (  # noqa: E402
     invites,
     messages,
     miniapps,
+    phone_auth,
     push,
     realtime,
     server,
@@ -64,3 +65,8 @@ app.include_router(server.router, prefix="/api/v1")
 app.include_router(bots.admin_router, prefix="/api/v1")
 app.include_router(bots.bot_router, prefix="/api/v1")
 app.include_router(miniapps.router, prefix="/api/v1")
+# Телефон (§20): пользовательские эндпоинты — v1; SPI-интерфейс /api/verify/* —
+# ВЕРХНИЙ уровень (пути захардкожены в VerificationClient), KC ходит напрямую
+# по docker-сети, nginx эти пути наружу не публикует.
+app.include_router(phone_auth.router, prefix="/api/v1")
+app.include_router(phone_auth.internal_router)
