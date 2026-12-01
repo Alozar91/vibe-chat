@@ -440,7 +440,8 @@ async function connectMedia(withVideo = true): Promise<void> {
   useCalls.setState({ media: "connecting" });
   try {
     const { token, ws_url } = await callsApi.token(current.id);
-    // EXPO_PUBLIC_LIVEKIT_URL — dev-override (в эмуляторе localhost не резолвится, §3.12)
+    // EXPO_PUBLIC_LIVEKIT_URL — dev-override, применяется только к dev-адресам
+    // сервера (гейт в config.ts); на реальном сервере всегда ws_url из токена
     const url = config.livekitUrl ?? ws_url;
     const lkRoom = new Room({ adaptiveStream: true, dynacast: true });
     const isCurrent = () => useCalls.getState().room === lkRoom || useCalls.getState().room === null;

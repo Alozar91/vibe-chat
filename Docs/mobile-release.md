@@ -77,10 +77,19 @@ $BT/apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 # → CN=Vibe Chat Release, OU=IT, O=Vibe Chat, C=RU
 
 # 3) статический env: с 1.0.3 конфиг ДИНАМИЧЕСКИЙ (экран подключения) — статических
-#    EXPO_PUBLIC_* в бандле быть НЕ должно (исключение — dev-override LiveKit):
+#    EXPO_PUBLIC_* в бандле быть НЕ должно:
 unzip -p app/build/outputs/apk/release/app-release.apk assets/index.android.bundle \
   | strings | grep -c "EXPO_PUBLIC_API_BASE"
 # → 0 (наличие = в бандл попала старая сборка — собирать бессмысленно)
+
+# 4) dev-override LiveKit не запёкся (инцидент 2026-12-01: с запечённым
+#    ws://10.0.2.2:7880 звонки в release не работают ни на одном сервере —
+#    телефон коннектится к несуществующему адресу, на сервере ноль следов
+#    сигналинга). Код с 1.0.5 применяет override только к dev-адресам сервера,
+#    но чистый release должен собираться вообще без него:
+unzip -p app/build/outputs/apk/release/app-release.apk assets/index.android.bundle \
+  | strings | grep -c "10.0.2.2:7880"
+# → 0 (перед release-сборкой убрать EXPO_PUBLIC_LIVEKIT_URL из mobile/.env)
 ```
 
 Smoke на эмуляторе: uninstall старого → `adb install` → экран подключения (release

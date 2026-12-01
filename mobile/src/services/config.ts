@@ -23,11 +23,27 @@ function requireProfile() {
 }
 
 /** dev-only override LiveKit (§3.12): в dev ws://10.0.2.2:7880, из эмулятора
- * localhost не резолвится. На стенде/в self-host не задаётся — ws_url из room-токена. */
-const livekitOverride =
-  process.env.EXPO_PUBLIC_LIVEKIT_URL && process.env.EXPO_PUBLIC_LIVEKIT_URL.length > 0
-    ? process.env.EXPO_PUBLIC_LIVEKIT_URL
-    : null;
+ * localhost не резолвится.
+ *
+ * Применяется ТОЛЬКО когда подключённый сервер — dev-адрес (10.0.2.2/localhost).
+ * Гейт по профилю, а не по `__DEV__`: EXPO_PUBLIC_* инлайнятся в бандл при сборке
+ * (§4 mobile-release), и .env с dev-значением, лежавший рядом при release-сборке,
+ * уезжает в релиз — раньше override безусловно перебивал ws_url из room-токена,
+ * и телефон на любом реальном сервере коннектился к ws://10.0.2.2:7880
+ * («Медиа-сервер недоступен», инцидент 2026-12-01). */
+const DEV_HOSTS = new Set(["localhost", "127.0.0.1", "10.0.2.2"]);
+
+function livekitDevOverride(): string | null {
+  const override = process.env.EXPO_PUBLIC_LIVEKIT_URL;
+  if (!override) return null;
+  let host = "";
+  try {
+    host = new URL(requireProfile().baseUrl).hostname;
+  } catch {
+    return null; // профиля ещё нет — звонков не бывает, override не нужен
+  }
+  return DEV_HOSTS.has(host) ? override : null;
+}
 
 export const config = {
   /** REST base: {адрес сервера}/api/v1 */
@@ -68,8 +84,11 @@ export const config = {
     return requireProfile().appDownloadUrl || null;
   },
 
-  /** LiveKit WS для звонков: dev-override или ws_url из room-токена (§3.12) */
-  livekitUrl: livekitOverride,
+  /** LiveKit WS для звонков: override — только для dev-сервера, иначе ws_url
+   * из room-токена (сервер знает свой публичный LiveKit, §3.12/§3.13) */
+  get livekitUrl(): string | null {
+    return livekitDevOverride();
+  },
 
   /** OAuth endpoints Keycloak (ROPC — token, PKCE fallback — authorize) */
   get kc() {
