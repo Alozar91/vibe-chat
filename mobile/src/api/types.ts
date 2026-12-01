@@ -19,6 +19,10 @@ export interface User {
   time_display: "browser" | "as_sent" | "fixed" | "utc";
   timezone: string | null;
   last_seen_at: string | null;
+  /** телефон — только свой (MeOut §20); у чужих профилей не отдаётся */
+  phone?: string | null;
+  /** есть ли пароль (§20.9); поле отсутствует на старых серверах */
+  has_password?: boolean;
 }
 
 export type TimeDisplay = User["time_display"];

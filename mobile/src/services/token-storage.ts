@@ -12,6 +12,9 @@ export interface StoredTokens {
   refresh_token: string;
   /** epoch ms, когда access истекает (оценка KC exp_in) */
   access_expires_at: number;
+  /** KC-клиент, выдавший токены (§20.7): ROPC — mobile, вход по номеру — mobile-phone.
+   * Refresh/revoke обязаны идти от выдавшего клиента; undefined = legacy-сессия (mobile). */
+  kc_client_id?: string;
 }
 
 export async function saveTokens(tokens: StoredTokens): Promise<void> {

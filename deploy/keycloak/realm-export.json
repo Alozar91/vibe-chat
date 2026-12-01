@@ -224,6 +224,31 @@
         "backend-api"
       ],
       "optionalClientScopes": []
+    },
+    {
+      "clientId": "mobile-phone",
+      "name": "Vibe Chat Mobile — вход по телефону (§20.7; override флоу — apply_phone_auth.py)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "vibechat://callback"
+      ],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "defaultClientScopes": [
+        "basic",
+        "profile",
+        "email",
+        "roles",
+        "web-origins",
+        "backend-api"
+      ],
+      "optionalClientScopes": []
     }
   ],
   "clientScopes": [

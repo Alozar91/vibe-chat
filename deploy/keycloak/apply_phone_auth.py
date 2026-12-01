@@ -35,6 +35,7 @@ VERIFY_API_KEY = os.environ.get("PHONE_VERIFY_API_KEY", "")
 VERIFY_SERVICE_URL = os.environ.get("VERIFY_SERVICE_URL", "http://backend:8000")
 
 CLIENT_ID = "frontend-phone"
+MOBILE_CLIENT_ID = "mobile-phone"
 FLOW_ALIAS = "phone-browser"
 SPI = "phone-call-auth"
 
@@ -81,46 +82,58 @@ def main() -> None:
         else:
             print("realm: editUsernameAllowed already true")
 
-        # 1) Клиент frontend-phone. NB: в KC 26.8 updateClient резолвит значение
-        # override'а как ID флоу (не алиас!) — поэтому флоу создаётся ДО
-        # установки override'а, а значение — UUID флоу phone-browser.
+        # 1) Клиенты phone-входа: web (frontend-phone) и mobile (mobile-phone,
+        #    §20.7 — тот же флоу phone-browser, redirect vibechat://callback).
+        # NB: в KC 26.8 updateClient резолвит значение override'а как ID флоу
+        # (не алиас!) — поэтому флоу создаётся ДО установки override'а, а
+        # значение — UUID флоу phone-browser.
         flow_id = None
         flows = api(c, "GET", "/authentication/flows").json()
         flow = next((f for f in flows if f.get("alias") == FLOW_ALIAS), None)
         if flow:
             flow_id = flow["id"]
-        clients = api(c, "GET", "/clients?clientId=" + CLIENT_ID).json()
-        if clients:
-            cl = clients[0]
-            if not flow_id:
-                print(f"flow {FLOW_ALIAS} missing — cannot set override yet; rerun after flow creation")
-            elif cl.get("authenticationFlowBindingOverrides", {}).get("browser") == flow_id:
-                print(f"client {CLIENT_ID}: ok")
+
+        fe = api(c, "GET", "/clients?clientId=frontend").json()
+        fe = fe[0] if fe else {}
+        mobile = api(c, "GET", "/clients?clientId=mobile").json()
+        mobile = mobile[0] if mobile else {}
+
+        phone_clients = [
+            (CLIENT_ID, "Vibe Chat SPA — вход по телефону (§20)", fe),
+            (MOBILE_CLIENT_ID, "Vibe Chat Mobile — вход по телефону (§20.7)", mobile),
+        ]
+        for cid, name, donor in phone_clients:
+            clients = api(c, "GET", "/clients?clientId=" + cid).json()
+            if clients:
+                cl = clients[0]
+                if not flow_id:
+                    print(f"flow {FLOW_ALIAS} missing — cannot set override yet; rerun after flow creation")
+                elif cl.get("authenticationFlowBindingOverrides", {}).get("browser") == flow_id:
+                    print(f"client {cid}: ok")
+                else:
+                    cl["authenticationFlowBindingOverrides"] = {"browser": flow_id}
+                    api(c, "PUT", f"/clients/{cl['id']}", json=cl)
+                    CHANGES.append(f"client {cid}: flow override set (id={flow_id})")
             else:
-                cl["authenticationFlowBindingOverrides"] = {"browser": flow_id}
-                api(c, "PUT", f"/clients/{cl['id']}", json=cl)
-                CHANGES.append(f"client {CLIENT_ID}: flow override set (id={flow_id})")
-        else:
-            # redirectUris/webOrigins наследуем от клиента frontend
-            fe = api(c, "GET", "/clients?clientId=frontend").json()
-            fe = fe[0] if fe else {}
-            body = {
-                "clientId": CLIENT_ID,
-                "name": "Vibe Chat SPA — вход по телефону (§20)",
-                "enabled": True,
-                "protocol": "openid-connect",
-                "publicClient": True,
-                "standardFlowEnabled": True,
-                "directAccessGrantsEnabled": False,
-                "redirectUris": fe.get("redirectUris", []),
-                "webOrigins": fe.get("webOrigins", []),
-                "attributes": {"pkce.code.challenge.method": "S256"},
-                "defaultClientScopes": fe.get("defaultClientScopes", ["basic", "profile", "email", "roles", "web-origins", "backend-api"]),
-                "optionalClientScopes": [],
-                "authenticationFlowBindingOverrides": {"browser": FLOW_ALIAS},
-            }
-            api(c, "POST", "/clients", json=body)
-            CHANGES.append(f"client {CLIENT_ID}: created")
+                # NB: override в POST не передаём — createClient резолвит значение
+                # иначе, чем updateClient (KC 26.8: POST — по алиасу, PUT — по ID);
+                # поставит шаг 2а через PUT после создания флоу.
+                body = {
+                    "clientId": cid,
+                    "name": name,
+                    "enabled": True,
+                    "protocol": "openid-connect",
+                    "publicClient": True,
+                    "standardFlowEnabled": True,
+                    "directAccessGrantsEnabled": False,
+                    "redirectUris": donor.get("redirectUris", []),
+                    "webOrigins": donor.get("webOrigins", []),
+                    "attributes": {"pkce.code.challenge.method": "S256"},
+                    "defaultClientScopes": donor.get("defaultClientScopes", ["basic", "profile", "email", "roles", "web-origins", "backend-api"]),
+                    "optionalClientScopes": [],
+                }
+                api(c, "POST", "/clients", json=body)
+                CHANGES.append(f"client {cid}: created")
 
         # 2) Флоу phone-browser (создаётся до установки override'а клиенту)
         if flow is None:
@@ -137,14 +150,15 @@ def main() -> None:
         else:
             print(f"flow {FLOW_ALIAS}: exists (id={flow_id})")
 
-        # 2а) override клиента (значение — ID флоу; KC 26.8 updateClient)
+        # 2а) override клиентов (значение — ID флоу; KC 26.8 updateClient)
         if flow_id:
-            clients = api(c, "GET", "/clients?clientId=" + CLIENT_ID).json()
-            if clients and clients[0].get("authenticationFlowBindingOverrides", {}).get("browser") != flow_id:
-                cl = clients[0]
-                cl["authenticationFlowBindingOverrides"] = {"browser": flow_id}
-                api(c, "PUT", f"/clients/{cl['id']}", json=cl)
-                CHANGES.append(f"client {CLIENT_ID}: flow override set (id={flow_id})")
+            for cid, _name, _donor in phone_clients:
+                clients = api(c, "GET", "/clients?clientId=" + cid).json()
+                if clients and clients[0].get("authenticationFlowBindingOverrides", {}).get("browser") != flow_id:
+                    cl = clients[0]
+                    cl["authenticationFlowBindingOverrides"] = {"browser": flow_id}
+                    api(c, "PUT", f"/clients/{cl['id']}", json=cl)
+                    CHANGES.append(f"client {cid}: flow override set (id={flow_id})")
 
         # 3) Execution'ы флоу: auth-cookie (priority 10) и phone-call-auth (20, с конфигом)
         execs = api(c, "GET", f"/authentication/flows/{FLOW_ALIAS}/executions").json()

@@ -77,28 +77,72 @@ export function ropcLogin(username: string, password: string): Promise<TokenResp
   });
 }
 
-/** Refresh flow: обмен refresh-токена на новую пару. */
-export function refreshToken(refresh_token: string): Promise<TokenResponse> {
+/** Refresh flow: обмен refresh-токена на новую пару. Клиент обязан совпадать
+ * с выдавшим токены (§20.7): refresh от чужого client_id = invalid_grant. */
+export function refreshToken(refresh_token: string, clientId?: string): Promise<TokenResponse> {
   return tokenRequest({
     grant_type: "refresh_token",
-    client_id: config.kcClientId,
+    client_id: clientId ?? config.kcClientId,
     refresh_token,
   });
 }
 
-/** Revoke refresh-токена (logout, §3.2): ошибка не фатальна — локальная очистка всё равно идёт. */
-export async function revokeToken(token: string): Promise<void> {
+/** Revoke refresh-токена (logout, §3.2): ошибка не фатальна — локальная очистка всё равно идёт.
+ * Клиент обязателен тот же, что выдал токен (invalid_client в противном случае). */
+export async function revokeToken(token: string, clientId?: string): Promise<void> {
   try {
     await fetch(config.kc.revocationEndpoint ?? `${config.kcUrl}/realms/${config.kcRealm}/protocol/openid-connect/revoke`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
-        client_id: config.kcClientId,
+        client_id: clientId ?? config.kcClientId,
         token,
       }).toString(),
     });
   } catch {
   }
+}
+
+// ── Вход по номеру телефона (§20.7, web-аналог §20.2) ─────────────────────
+// KC-клиент mobile-phone (PKCE, redirect vibechat://callback, override флоу
+// phone-browser — тот же, что у web'а): SPI звонит абоненту, после вебхука
+// отдаёт код. Токены этого клиента — полноценная сессия (default-scope
+// backend-api как у mobile), отдельный ROPC-шаг не нужен: у аккаунта,
+// найденного по номеру, пароль есть, но клиенту он не требуется.
+
+const PHONE_KC_CLIENT_ID = "mobile-phone";
+
+function phoneKcEndpoints() {
+  const base = `${config.kcUrl}/realms/${config.kcRealm}`;
+  return {
+    authorize: `${base}/protocol/openid-connect/auth`,
+  };
+}
+
+/** PKCE-сессия входа по номеру (клиент mobile-phone). */
+export interface PhoneLoginSession {
+  session: PkceSession;
+  loginHint?: string;
+}
+
+/** Создать PKCE-сессию входа по номеру (отдельно от флоу основного клиента). */
+export async function createPhoneLoginSession(loginHint?: string): Promise<PhoneLoginSession> {
+  return { session: await createPkceSession(), loginHint };
+}
+
+/** authorize-URL входа по номеру: mobile-phone + login_hint (автостарт SPI). */
+export function buildPhoneAuthorizeUrl(flow: PhoneLoginSession): string {
+  const params = new URLSearchParams({
+    client_id: PHONE_KC_CLIENT_ID,
+    response_type: "code",
+    scope: "openid",
+    redirect_uri: "vibechat://callback",
+    code_challenge: flow.session.challenge,
+    code_challenge_method: "S256",
+    state: flow.session.state,
+  });
+  if (flow.loginHint) params.set("login_hint", flow.loginHint);
+  return `${phoneKcEndpoints().authorize}?${params.toString()}`;
 }
 
 // ── PKCE-fallback (§3.2): если ROPC недоступен — Custom Tab ────────────────
@@ -153,11 +197,12 @@ export function buildAuthorizeUrl(session: PkceSession): string {
   return `${config.kc.authorizeEndpoint}?${params.toString()}`;
 }
 
-/** Обмен кода на токены (redirect попал в app по vibechat://callback). */
-export function exchangePkceCode(code: string, verifier: string): Promise<TokenResponse> {
+/** Обмен кода на токены (redirect попал в app по vibechat://callback).
+ * clientId — чей код (основной mobile или phone-клиент mobile-phone, §20.7). */
+export function exchangePkceCode(code: string, verifier: string, clientId: string = config.kcClientId): Promise<TokenResponse> {
   return tokenRequest({
     grant_type: "authorization_code",
-    client_id: config.kcClientId,
+    client_id: clientId,
     redirect_uri: "vibechat://callback",
     code,
     code_verifier: verifier,

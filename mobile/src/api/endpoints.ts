@@ -120,6 +120,10 @@ export const usersApi = {
   /** Персональные данные — в PostgreSQL системы (§5); username/пароль не меняются здесь. */
   updateMe: (patch: Partial<Pick<User, "display_name" | "first_name" | "last_name" | "email" | "time_display" | "timezone">>) =>
     apiClient.patch<User>("/users/me", patch),
+  /** Способы входа (§20.9): есть ли пароль (телефон — в MeOut). */
+  authMethods: () => apiClient.get<{ has_password: boolean }>("/users/me/auth-methods"),
+  /** Отвязка номера (§20.9): 409, если пароля нет — номер последний способ входа. */
+  unbindPhone: () => apiClient.delete<void>("/users/me/phone"),
 };
 
 export interface Invite {

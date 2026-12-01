@@ -27,6 +27,7 @@ import { t } from "../../src/i18n/ru";
 import { theme, useThemedStyles } from "../../src/theme";
 import type { TimeDisplay } from "../../src/api/types";
 import { InviteAdminSection } from "../../src/components/invite-admin-section";
+import { PhoneSection } from "../../src/components/phone-section";
 import { applyTheme, useThemeStore, type ThemeMode } from "../../src/theme";
 
 const TIME_DISPLAYS: TimeDisplay[] = ["browser", "as_sent", "fixed", "utc"];
@@ -229,6 +230,9 @@ export default function ProfileScreen() {
           {error ? <Text style={styles.error}>{t("profile.saveError", { error })}</Text> : null}
 
           {isAdmin ? <InviteAdminSection /> : null}
+
+          <Text style={[styles.section, styles.label]}>{t("profile.phone")}</Text>
+          <PhoneSection />
 
           <Text style={[styles.section, styles.label]}>{t("profile.notifications")}</Text>
           <Pressable style={styles.notifRow} onPress={() => void openNotificationSettings()}>

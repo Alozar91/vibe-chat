@@ -16,10 +16,14 @@ import {
   revokeToken,
   exchangePkceCode,
   buildAuthorizeUrl,
+  buildPhoneAuthorizeUrl,
   createPkceSession,
+  createPhoneLoginSession,
   AuthError,
   type PkceSession,
+  type PhoneLoginSession,
 } from "./kc-auth";
+import { config } from "./config";
 import { clearTokens, loadTokens, saveTokens } from "./token-storage";
 import { clearCacheStorage } from "./offline-cache";
 import {
@@ -34,19 +38,23 @@ interface UserMe {
   id: string;
   username: string;
   display_name: string;
+  phone?: string | null;
 }
 
-async function persistTokens(tokens: TokenResponse): Promise<void> {
+async function persistTokens(tokens: TokenResponse, kcClientId?: string): Promise<void> {
   await saveTokens({
     access_token: tokens.access_token,
     refresh_token: tokens.refresh_token ?? "",
     access_expires_at: Date.now() + tokens.expires_in * 1000 - 30_000,
+    // Клиент, выдавший токены (§20.7): refresh/revoke — только от него
+    // (refresh от чужого client_id = invalid_grant → ложный разлогин).
+    kc_client_id: kcClientId ?? config.kcClientId,
   });
 }
 
 async function fetchMe(accessToken: string): Promise<SessionUser> {
   const me = await api<UserMe>("/users/me", { accessToken });
-  return { id: me.id, username: me.username, display_name: me.display_name };
+  return { id: me.id, username: me.username, display_name: me.display_name, phone: me.phone ?? null };
 }
 
 /**
@@ -89,7 +97,7 @@ export async function login(username: string, password: string): Promise<void> {
       throw e;
     }
   }
-  await persistTokens(tokens);
+  await persistTokens(tokens, config.kcClientId);
   const user = await fetchMe(tokens.access_token);
   useSession.getState().setUser(user);
   useSession.getState().setAuthenticated(true);
@@ -100,13 +108,22 @@ export async function login(username: string, password: string): Promise<void> {
 // sessionStorage для verifier/state — не Keystore (краткоживущие, только на
 // время флоу); глубже UI-слоя не идём: openAuthSessionAsync открывает Chrome
 // Custom Tab и ждёт redirect на vibechat://callback.
+// Два клиента на одном redirect_uri (§20.7): основной mobile (fallback) и
+// mobile-phone (вход по номеру) — различаем по state, обмен — своим client_id.
 
-let pendingPkce: (PkceSession & { resolve: (tokens: TokenResponse) => void; reject: (e: unknown) => void }) | null = null;
+interface PendingPkce {
+  session: PkceSession;
+  clientId: string;
+  resolve: (tokens: TokenResponse) => void;
+  reject: (e: unknown) => void;
+}
+
+let pendingPkce: PendingPkce | null = null;
 
 /** Завершение PKCE-флоу: вызывается из deep link (app/_layout.tsx). */
 export async function handlePkceRedirect(url: string): Promise<void> {
   if (!pendingPkce) return;
-  const session = pendingPkce;
+  const pending = pendingPkce;
   pendingPkce = null;
   try {
     const params = new URL(url).searchParams;
@@ -117,39 +134,65 @@ export async function handlePkceRedirect(url: string): Promise<void> {
     const code = params.get("code");
     const state = params.get("state");
     if (!code) throw new AuthError("invalid_request", "Нет code в redirect", 400);
-    if (state !== session.state) {
+    if (state !== pending.session.state) {
       throw new AuthError("invalid_grant", "state mismatch (CSRF)", 400);
     }
-    const tokens = await exchangePkceCode(code, session.verifier);
-    session.resolve(tokens);
+    const tokens = await exchangePkceCode(code, pending.session.verifier, pending.clientId);
+    pending.resolve(tokens);
   } catch (e) {
-    session.reject(e);
+    pending.reject(e);
   }
 }
 
-function loginViaPkce(): Promise<TokenResponse> {
+function pkceLogin(authorizeUrl: string, session: PkceSession, clientId: string): Promise<TokenResponse> {
   // expo-web-browser импорт ленивый: модуль тяжёлый, в основном флоу (ROPC) не нужен
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const { openAuthSessionAsync } = require("expo-web-browser");
   return new Promise<TokenResponse>((resolve, reject) => {
-    createPkceSession()
-      .then(async (session) => {
-        pendingPkce = { ...session, resolve, reject };
-        const authorizeUrl = buildAuthorizeUrl(session);
-        const result = await openAuthSessionAsync(authorizeUrl, "vibechat://callback");
+    pendingPkce = { session, clientId, resolve, reject };
+    openAuthSessionAsync(authorizeUrl, "vibechat://callback")
+      .then((result: { type: string; url?: string }) => {
         if (result.type !== "success" || !result.url) {
-          pendingPkce = null;
+          if (pendingPkce?.session.state === session.state) pendingPkce = null;
           reject(new AuthError("pkce_cancelled", "Вход через браузер отменён", 0));
           return;
         }
-        await handlePkceRedirect(result.url);
+        void handlePkceRedirect(result.url);
       })
-      .catch((e) => {
-        pendingPkce = null;
+      .catch((e: unknown) => {
+        if (pendingPkce?.session.state === session.state) pendingPkce = null;
         reject(e);
       });
   });
 }
+
+function loginViaPkce(): Promise<TokenResponse> {
+  return createPkceSession().then((session) =>
+    pkceLogin(buildAuthorizeUrl(session), session, config.kcClientId),
+  );
+}
+
+/** Вход по номеру телефона (§20.7): mobile-phone + phone-browser флоу.
+ * Возвращает ошибку SPI как AuthError (spi_failed и т.п.) — UI показывает. */
+export async function loginByPhone(loginHint?: string): Promise<void> {
+  const flow: PhoneLoginSession = await createPhoneLoginSession(loginHint);
+  let tokens: TokenResponse;
+  try {
+    tokens = await pkceLogin(buildPhoneAuthorizeUrl(flow), flow.session, PHONE_KC_CLIENT_ID);
+  } catch (e) {
+    if (e instanceof AuthError && e.error === "pkce_cancelled") {
+      throw new AuthError("phone_login_cancelled", "Вход по номеру отменён", 0);
+    }
+    throw e;
+  }
+  await persistTokens(tokens, PHONE_KC_CLIENT_ID);
+  const user = await fetchMe(tokens.access_token);
+  useSession.getState().setUser(user);
+  useSession.getState().setAuthenticated(true);
+  void setupPush();
+}
+
+const PHONE_KC_CLIENT_ID = "mobile-phone";
 
 /** Холодный старт: refresh из Keystore → /users/me. Не бросает — просто разлогинивает. */
 export async function restoreSession(): Promise<void> {
@@ -160,8 +203,8 @@ export async function restoreSession(): Promise<void> {
       useSession.getState().setAuthenticated(false);
       return;
     }
-    const tokens = await refreshToken(stored.refresh_token);
-    await persistTokens(tokens);
+    const tokens = await refreshToken(stored.refresh_token, stored.kc_client_id);
+    await persistTokens(tokens, stored.kc_client_id);
     const user = await fetchMe(tokens.access_token);
     useSession.getState().setUser(user);
     useSession.getState().setAuthenticated(true);
@@ -180,8 +223,8 @@ export async function refreshAccessToken(): Promise<string | null> {
   const stored = await loadTokens();
   if (!stored || !stored.refresh_token) return null;
   try {
-    const tokens = await refreshToken(stored.refresh_token);
-    await persistTokens(tokens);
+    const tokens = await refreshToken(stored.refresh_token, stored.kc_client_id);
+    await persistTokens(tokens, stored.kc_client_id);
     return tokens.access_token;
   } catch {
     await logoutLocal();
@@ -199,7 +242,7 @@ export async function getAccessToken(): Promise<string | null> {
 /** Logout: revoke → отвязка пуш-токена → очистка локального состояния (§3.2, §3.8). */
 export async function logout(): Promise<void> {
   const stored = await loadTokens();
-  if (stored?.refresh_token) await revokeToken(stored.refresh_token);
+  if (stored?.refresh_token) await revokeToken(stored.refresh_token, stored.kc_client_id);
   await unregisterPushToken(); // нужен живой access — до logoutLocal
   await logoutLocal();
 }

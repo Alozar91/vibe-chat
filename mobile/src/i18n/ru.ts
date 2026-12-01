@@ -52,6 +52,14 @@ export const ru = {
   "profile.notificationsOn": "Включены — настройка канала в системе",
   "profile.notificationsOff": "Отключены — включить в настройках системы",
 
+  "profile.phone": "Телефон",
+  "profile.phoneNone": "Не привязан",
+  "profile.phoneUntie": "Отвязать номер",
+  "profile.phoneUntieConfirm": "Отвязать номер телефона? Вход по номеру станет недоступен.",
+  "profile.phoneUntieNeedPassword": "Сначала задайте пароль — без него номер останется единственным способом входа.",
+  "profile.phoneUntied": "Номер отвязан",
+  "profile.phoneUntieError": "Не удалось отвязать номер: {error}",
+
   "connect.subtitle": "Подключение к серверу",
   "connect.urlPlaceholder": "Адрес сервера (например, chat.example.com)",
   "connect.codePlaceholder": "Кодовое слово (если требуется сервером)",

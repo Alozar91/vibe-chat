@@ -9,6 +9,8 @@ export interface SessionUser {
   id: string;
   username: string;
   display_name: string;
+  /** телефон — только свой (MeOut §20); в шапке/чатах не показывается */
+  phone?: string | null;
 }
 
 interface SessionState {
