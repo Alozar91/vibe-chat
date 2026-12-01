@@ -9,8 +9,14 @@
 import { useEffect } from 'react'
 import { useAuth } from 'react-oidc-context'
 import { Link, useNavigate } from 'react-router-dom'
-import { MessageSquare, Phone } from 'lucide-react'
+import { MessageSquare, Phone, Smartphone } from 'lucide-react'
 import { signinPhoneRedirect } from '@/auth/oidc'
+
+// Раздача APK мобильного клиента (Docs/mobile-release.md §8): статический файл
+// рядом с SPA (системный nginx, /chat/downloads/), имя стабильное — админ
+// подменяет файл при новом релизе. Относительный путь — работает на любом
+// self-host с тем же раскладом; файла нет → 404 (админ не выложил APK).
+const APK_URL = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/downloads/vibe-chat-latest.apk`
 
 export function LoginPage() {
   const auth = useAuth()
@@ -77,6 +83,13 @@ export function LoginPage() {
             Регистрация по номеру
           </Link>
         </div>
+        <a
+          href={APK_URL}
+          className="mt-6 flex items-center justify-center gap-1.5 text-xs text-muted hover:text-accent"
+        >
+          <Smartphone className="size-3.5" />
+          Скачать приложение для Android (APK)
+        </a>
       </div>
     </div>
   )

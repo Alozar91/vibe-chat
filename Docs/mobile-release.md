@@ -18,7 +18,7 @@
 - `versionName` — семантическая, `versionCode` — монотонный счётчик, **бамп на каждой release-сборке**, в **двух местах синхронно**:
   - `mobile/app.json` → `expo.version` и `expo.android.versionCode`
   - `mobile/android/app/build.gradle` → `versionCode` / `versionName` (~строки 95–96)
-- Текущее состояние: **`1.0.4` / code `5`** (`1.0.0`/1 → `1.0.1`/2 → `1.0.2`/3 → `1.0.3`/4 → `1.0.4`/5; 1.0.4 — NSC trust-anchors: зашитый GlobalSign Root R46 — без него Android-хранилище не доверяло TLS стенда merch-vibe.ru, инцидент 2026-11-26).
+- Текущее состояние: **`1.0.5` / code `6`** (`1.0.0`/1 → `1.0.1`/2 → `1.0.2`/3 → `1.0.3`/4 → `1.0.4`/5 → `1.0.5`/6; 1.0.5 — вход по номеру (§20.7a) + фикс client_id refresh'а; 1.0.4 — NSC trust-anchors: зашитый GlobalSign Root R46 — без него Android-хранилище не доверяло TLS стенда merch-vibe.ru, инцидент 2026-11-26).
 - Клиент сравнивает с сервером `versionName` (семантика X.Y.Z, `src/services/app-version.ts`); `versionCode` в гейте не участвует.
 
 ```bash
@@ -124,6 +124,14 @@ MIUI (Xiaomi): при первой `adb install` на экране телефо�
 - APK с собственного keystore **не требует** Google Play, аккаунта разработчика ($25) и Google-аккаунта у пользователей. Единственный Google-аккаунт в проекте — Firebase (FCM-пуши, уже настроен); пуши работают и для sideload-APK, но только на устройствах с Google Play Services.
 - Каналы: прямая ссылка на APK (стенд/HTTP-сервер), MDM, ручная передача. Пользователь один раз включает «Установка неизвестных приложений» для браузера/проводника; Play Protect может предупредить — «всё равно установить».
 - Ссылка для гейта: `EXPO_PUBLIC_APP_DOWNLOAD_URL` (запекается при сборке; не задана — текст-подсказка). Обновление в рантайме (баннер «доступна новая версия») — отложено (§3.8 андроид-дока).
+
+### 8.1 Раздача со стенда (реализовано 2026-12-01)
+
+- Файл на хосте: `/opt/vibe/downloads/vibe-chat-latest.apk` — **имя стабильное**, при новом релизе файл подменяется (`cp`, `chmod a+r`), ссылки не меняются.
+- Системный nginx: `location /chat/downloads/ { alias /opt/vibe/downloads/; default_type application/vnd.android.package-archive; add_header Content-Disposition "attachment" always; add_header Cache-Control "no-store"; }` — длинный префикс перебивает `location /chat/` (прокси на frontend-контейнер); без кэша, т.к. файл обновляется под тем же именем.
+- Веб-страница входа: постоянная ссылка «Скачать приложение для Android (APK)» → `BASE_URL + downloads/vibe-chat-latest.apk` (относительная — работает на любом self-host с тем же раскладом; файла нет → 404). Точка правки — `frontend/src/pages/LoginPage.tsx` (`APK_URL`).
+- Баннер обновления в мобильном: `APP_DOWNLOAD_URL` в `server.env` → `GET /server/info` → `app_download_url` (§19.4); он же `EXPO_PUBLIC_APP_DOWNLOAD_URL`-замена для гейта новых сборок (гейт берёт URL из профиля сервера).
+- MIME `application/vnd.android.package-archive` в `/etc/nginx/mime.types` отсутствует — задаётся `default_type` в location.
 
 ## 9. Известные грабли
 

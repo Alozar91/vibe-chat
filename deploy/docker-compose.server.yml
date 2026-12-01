@@ -67,6 +67,9 @@ services:
       # latest — неблокирующий баннер «доступна новая версия»
       APP_MIN_APP_VERSION: ${APP_MIN_APP_VERSION:-}
       APP_LATEST_APP_VERSION: ${APP_LATEST_APP_VERSION:-}
+      # Ссылка на APK мобильного клиента (§8 mobile-release, /server/info →
+      # баннер обновления в мобильном; веб — относительная статика nginx)
+      APP_DOWNLOAD_URL: ${APP_DOWNLOAD_URL:-}
       # Телефон-авторизация (§20): обратный Flash Call Plusofon. Пустой
       # PLUSOFON_FC_ACCOUNT_TOKEN → 503 на старте верификации (см. server.env.example).
       APP_PLUSOFON_FC_ACCOUNT_TOKEN: ${PLUSOFON_FC_ACCOUNT_TOKEN:-}
