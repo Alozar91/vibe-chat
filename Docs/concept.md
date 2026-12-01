@@ -742,4 +742,4 @@ Realm-артефакты (в `deploy/keycloak/`):
 - **Пароль**: `PUT /users/me/password {current_password?, new_password}`. Если пароль задан — подтверждение текущим (ROPC); если нет (аккаунт из §20.8) — задаётся без подтверждения. Политика длины — минимум 8 (как при регистрации).
 - **Отвязка номера** у аккаунта без пароля — 409: сначала задайте пароль (иначе аккаунт останется без способов входа).
 - Проверка пароля ROPC'ом создаёт KC-сессию — приемлемо (MVP, браузерную cookie-сессию не даёт).
-- **KC-нюанс (26.8)**: смена username требует realm-настройки `editUsernameAllowed: true` — при false даже Admin-rename даёт `error-user-attribute-read-only`. Включено в realm-export и идемпотентно в `apply_phone_auth.py`.
+- **KC-нюанс (26.8)**: смена username требует realm-настройки `editUsernameAllowed: true` — при false даже Admin-rename даёт `error-user-attribute-read-only`. Включено в realm-export и идемпотентно в `apply_phone_auth.py`. При `editUsernameAllowed=true` KC начинает требовать `username` в теле **любого** PUT user (иначе 400 «User name is missing») — `update_user_attributes` поэтому всегда включает текущий username.
