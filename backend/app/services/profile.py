@@ -88,13 +88,14 @@ async def change_username(db: AsyncSession, me: User, username_raw: str, current
     kc_sub = _require_kc_sub(me)
     username = validate_username(username_raw)
 
+    # подтверждение ДО блокировки: при 403 lock не должен остаться висеть
+    await _require_password_confirmation(me, current_password)
+
     if username != me.username:
         if await db.scalar(select(User.id).where(User.username == username, User.id != me.id)) is not None:
             raise HTTPException(status.HTTP_409_CONFLICT, "username already taken")
         if not await acquire_username_lock(username):
             raise HTTPException(status.HTTP_409_CONFLICT, "username already taken")
-
-    await _require_password_confirmation(me, current_password)
 
     try:
         if username != me.username:

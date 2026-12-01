@@ -356,7 +356,13 @@ async def test_username_change(db: AsyncSession, env: FakeKCAdminFull, monkeypat
         r = await c.put("/api/v1/users/me/username", json={"username": "Alice2"})
         assert r.status_code == 403  # пароль задан, подтверждение не передано
         r = await c.put("/api/v1/users/me/username", json={"username": "bob"})
-        assert r.status_code == 409  # занят
+        # подтверждение идёт ДО проверки занятости: неверный пароль важнее
+        assert r.status_code == 403
+        r = await c.put(
+            "/api/v1/users/me/username",
+            json={"username": "bob", "current_password": "Pass-12345"},
+        )
+        assert r.status_code == 409  # пароль верный, но логин занят
         r = await c.put("/api/v1/users/me/username", json={"username": "bad name!"})
         assert r.status_code == 422
         r = await c.put(
