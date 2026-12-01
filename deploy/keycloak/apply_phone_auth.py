@@ -71,6 +71,16 @@ def main() -> None:
         token = r.json()["access_token"]
         c.headers["Authorization"] = f"Bearer {token}"
 
+        # 0) editUsernameAllowed: смена username через Admin API (§20.9) требует,
+        # чтобы KC разрешал редактирование username (в KC 26.8 при false даже
+        # Admin rename даёт error-user-attribute-read-only).
+        realm = api(c, "GET", "").json()
+        if not realm.get("editUsernameAllowed"):
+            api(c, "PUT", "", json={"editUsernameAllowed": True})
+            CHANGES.append("realm: editUsernameAllowed=true")
+        else:
+            print("realm: editUsernameAllowed already true")
+
         # 1) Клиент frontend-phone. NB: в KC 26.8 updateClient резолвит значение
         # override'а как ID флоу (не алиас!) — поэтому флоу создаётся ДО
         # установки override'а, а значение — UUID флоу phone-browser.

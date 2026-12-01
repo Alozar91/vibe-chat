@@ -3,6 +3,7 @@
   "enabled": true,
   "sslRequired": "external",
   "registrationAllowed": false,
+  "editUsernameAllowed": true,
   "loginWithEmailAllowed": true,
   "requiredActions": [
     {
