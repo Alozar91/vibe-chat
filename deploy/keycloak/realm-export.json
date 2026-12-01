@@ -94,7 +94,10 @@
       "serviceAccountClientId": "backend-admin",
       "clientRoles": {
         "realm-management": [
-          "manage-users"
+          "manage-users",
+          "manage-clients",
+          "view-realm",
+          "manage-realm"
         ]
       }
     }
@@ -189,7 +192,7 @@
     },
     {
       "clientId": "frontend-phone",
-      "name": "Vibe Chat SPA — вход по телефону (§20)",
+      "name": "Vibe Chat SPA — вход по телефону (§20; override флоу — apply_phone_auth.py)",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": true,
@@ -198,7 +201,10 @@
       "redirectUris": [
         "http://localhost:5173/*",
         "http://localhost:3000/*",
-        "${VIBE_PUBLIC_URL}/*"
+        "${VIBE_PUBLIC_URL}/*",
+        "http://localhost:5173/phone-callback",
+        "http://localhost:3000/phone-callback",
+        "${VIBE_PUBLIC_URL}/phone-callback"
       ],
       "webOrigins": [
         "http://localhost:5173",
@@ -216,10 +222,7 @@
         "web-origins",
         "backend-api"
       ],
-      "optionalClientScopes": [],
-      "authenticationFlowBindingOverrides": {
-        "browser": "phone-browser"
-      }
+      "optionalClientScopes": []
     }
   ],
   "clientScopes": [
@@ -555,16 +558,19 @@
           "requirement": "ALTERNATIVE",
           "priority": 20,
           "userSetupAllowed": false,
-          "authenticatorConfig": {
-            "alias": "vibe-phone",
-            "config": {
-              "verificationServiceUrl": "http://backend:8000",
-              "serviceApiKey": "${APP_PHONE_VERIFY_API_KEY}",
-              "userMode": "require"
-            }
-          }
+          "authenticatorConfig": "vibe-phone"
         }
       ]
+    }
+  ],
+  "authenticatorConfig": [
+    {
+      "alias": "vibe-phone",
+      "config": {
+        "verificationServiceUrl": "http://backend:8000",
+        "serviceApiKey": "${APP_PHONE_VERIFY_API_KEY}",
+        "userMode": "require"
+      }
     }
   ]
 }

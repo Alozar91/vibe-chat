@@ -1,6 +1,6 @@
 /** Тонкий fetch-клиент /api/v1: Bearer из OIDC, 401 → silent renew → retry (§5). */
 
-import type { Chat, ChatDetails, ChatMember, Call, CallTokenOut, FileOut, Invite, InviteCreated, Message, User } from './types'
+import type { Chat, ChatDetails, ChatMember, Call, CallTokenOut, FileOut, Invite, InviteCreated, Me, Message, PhoneVerifyStart, PhoneVerifyStatus, User } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -88,11 +88,16 @@ export const api = {
 // --- Users ---
 
 export const usersApi = {
-  me: () => api.get<User>('/users/me'),
-  updateMe: (patch: Partial<Pick<User, 'display_name' | 'first_name' | 'last_name' | 'email' | 'avatar_file_id' | 'time_display' | 'timezone'>>) =>
-    api.patch<User>('/users/me', patch),
+  me: () => api.get<Me>('/users/me'),
+  updateMe: (patch: Partial<Pick<User, 'display_name' | 'first_name' | 'last_name' | 'email' | 'avatar_file_id' | 'time_display' | 'timezone'>> & Partial<Pick<Me, 'phone_visibility'>>) =>
+    api.patch<Me>('/users/me', patch),
   search: (q: string) => api.get<User[]>('/users', { q }),
   get: (id: string) => api.get<User>(`/users/${id}`),
+  // телефон (§20): verify → poll → bind; unbind отдельно
+  startPhoneVerify: (phone: string) => api.post<PhoneVerifyStart>('/users/me/phone/verify', { phone }),
+  getPhoneVerify: (id: string) => api.get<PhoneVerifyStatus>(`/users/me/phone/verify/${id}`),
+  bindPhone: (verificationId: string) => api.post<Me>('/users/me/phone/bind', { verification_id: verificationId }),
+  unbindPhone: () => api.delete<Me>('/users/me/phone'),
 }
 
 // --- Auth (регистрация, без токена) ---

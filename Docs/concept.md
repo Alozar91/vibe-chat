@@ -649,11 +649,12 @@ Join-модель реализована end-to-end: `POST /calls` в **group**-
 4. Фронт поллит `GET /users/me/phone/verify/{id}` → `verified` → `POST /users/me/phone/bind {verification_id}` → phone свободен → запись в `users` + KC-атрибут → готово.
 5. Отвязка: `DELETE /users/me/phone` (очищает поля и KC-атрибут).
 
-**Вход по номеру** (неавторизованный):
-1. SPA «Войти по телефону»: ввод номера → redirect на KC authorize (`client_id=frontend-phone`, PKCE, `login_hint=<номер>` — SPI поддерживает автостарт верификации по login_hint, форма телефона пропускается).
+**Вход по номеру** (неавторизованный, двухходовой редирект — реализовано на стенде, e2e пройден):
+1. SPA «Войти по телефону» → redirect на KC authorize (`client_id=frontend-phone`, PKCE, `redirect_uri=<base>/phone-callback`; `login_hint=<номер>` опционален — SPI поддерживает автостарт верификации по login_hint, форма телефона пропускается).
 2. SPI: `POST /api/verify/start` (purpose=login, `user_id`=NULL) → страница «позвоните на номер …» с JS-автосабмитом (поллинг статуса каждые ~4 с, TTL 180 с).
-3. Звонок → вебхук → `verified` → SPI находит пользователя realm'а по KC-атрибуту `phoneNumber` → success.
-4. code → SPA: обмен токенов (PKCE, client `frontend-phone`) → `aud=backend-api` (тот же default-scope) → токены сохраняются в общий сессионный стор (как при ROPC-автовходе) → приложение.
+3. Звонок → вебхук → `verified` → SPI находит пользователя realm'а по KC-атрибуту `phoneNumber` → success → KC-сессия установлена (cookie) → redirect на `/phone-callback?code=…`.
+4. Код `frontend-phone` **не обменивается** (refresh-токен этого клиента не годится для silent-renew основного клиента): страница `/phone-callback` сразу запускает обычный `signinRedirect()` основного клиента `frontend` — KC видит свежую auth-cookie и мгновенно отдаёт код на `/login?code=…`, который AuthProvider обрабатывает штатно. Важно: `skipSigninCallback` в AuthProvider на пути `/phone-callback` — иначе авто-callback основного клиента упадёт на чужом коде (client mismatch → invalid_grant).
+5. Если KC-сессии нет (куки заблокированы и т.п.) — KC покажет обычную парольную форму (auth-cookie ALTERNATIVE в браузерном флоу `frontend`); пользователь войдёт паролем.
 
 ### 20.3 Безопасность (перенято у прототипа, проверено там)
 
@@ -701,8 +702,9 @@ Env бэкенда (§13): `APP_PLUSOFON_FC_ACCOUNT_TOKEN` (FC-токен акк
 
 Realm-артефакты (в `deploy/keycloak/`):
 - `providers/phone-verify-spi.jar` (копия собранного из прототипа; источник — `keycloak-plusofon/keycloak`, менять только при необходимости доработок SPI);
-- realm-export.json: клиент `frontend-phone` (redirectUris/webOrigins как у `frontend`, PKCE, direct grants **off**, `authenticationFlowBindingOverrides.browser = phone-browser`), флоу `phone-browser` (executions: `auth-cookie` ALTERNATIVE + `phone-call-auth` ALTERNATIVE; config: `verificationServiceUrl=http://backend:8000`, `serviceApiKey=${env.APP_PHONE_VERIFY_API_KEY}`, `userMode=require`), в user profile config — атрибут `phoneNumber` (view/edit только admin, не required).
+- realm-export.json: клиент `frontend-phone` (redirectUris = как у `frontend` + пары `<base>/phone-callback` для них же, webOrigins как у `frontend`, PKCE, direct grants **off**, в экспорте **без** `authenticationFlowBindingOverrides` — см. ниже про KC 26.8), флоу `phone-browser` (executions: `auth-cookie` ALTERNATIVE + `phone-call-auth` ALTERNATIVE; конфиг аутентификатора — realm-level `authenticatorConfig.vibe-phone` как строка-алиас в execution; config: `verificationServiceUrl=http://backend:8000`, `serviceApiKey=${env.APP_PHONE_VERIFY_API_KEY}`, `userMode=require`), в user profile config — атрибут `phoneNumber` (view/edit только admin, не required).
 - **Живой стенд**: `--import-realm` не применяет изменения к существующему realm'у → идемпотентный скрипт `deploy/keycloak/apply_phone_auth.py` (Admin API: создать/обновить клиент и флоу, override, UP-конфиг) — для свежих инсталляций достаточно realm-export.
+- **KC 26.8, проверено на стенде**: `updateClient` резолвит `authenticationFlowBindingOverrides` по **ID флоу** (передача алиаса → 500 «Unable to resolve auth flow binding override»); `--import-realm` падает, если в execution `authenticatorConfig` — объект (должен быть строкой-алиасом, сам конфиг — на уровне realm), и если клиент ссылается на несуществующий override (клиенты импортируются раньше флоу); сервис-аккаунту `backend-admin` нужны роли `manage-clients`/`view-realm`/`manage-realm` помимо `manage-users`. Проверка конфига SPI в скрипте: `GET /authentication/executions/{id}` → `authenticatorConfig` (UUID) → `GET /authentication/config/{uuid}`.
 
 ### 20.7 Не входит в этап
 

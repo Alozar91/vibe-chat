@@ -71,16 +71,25 @@ def main() -> None:
         token = r.json()["access_token"]
         c.headers["Authorization"] = f"Bearer {token}"
 
-        # 1) Клиент frontend-phone
+        # 1) Клиент frontend-phone. NB: в KC 26.8 updateClient резолвит значение
+        # override'а как ID флоу (не алиас!) — поэтому флоу создаётся ДО
+        # установки override'а, а значение — UUID флоу phone-browser.
+        flow_id = None
+        flows = api(c, "GET", "/authentication/flows").json()
+        flow = next((f for f in flows if f.get("alias") == FLOW_ALIAS), None)
+        if flow:
+            flow_id = flow["id"]
         clients = api(c, "GET", "/clients?clientId=" + CLIENT_ID).json()
         if clients:
             cl = clients[0]
-            if cl.get("authenticationFlowBindingOverrides", {}).get("browser") == FLOW_ALIAS:
+            if not flow_id:
+                print(f"flow {FLOW_ALIAS} missing — cannot set override yet; rerun after flow creation")
+            elif cl.get("authenticationFlowBindingOverrides", {}).get("browser") == flow_id:
                 print(f"client {CLIENT_ID}: ok")
             else:
-                cl["authenticationFlowBindingOverrides"] = {"browser": FLOW_ALIAS}
+                cl["authenticationFlowBindingOverrides"] = {"browser": flow_id}
                 api(c, "PUT", f"/clients/{cl['id']}", json=cl)
-                CHANGES.append(f"client {CLIENT_ID}: flow override set")
+                CHANGES.append(f"client {CLIENT_ID}: flow override set (id={flow_id})")
         else:
             # redirectUris/webOrigins наследуем от клиента frontend
             fe = api(c, "GET", "/clients?clientId=frontend").json()
@@ -103,9 +112,7 @@ def main() -> None:
             api(c, "POST", "/clients", json=body)
             CHANGES.append(f"client {CLIENT_ID}: created")
 
-        # 2) Флоу phone-browser
-        flows = api(c, "GET", "/authentication/flows").json()
-        flow = next((f for f in flows if f.get("alias") == FLOW_ALIAS), None)
+        # 2) Флоу phone-browser (создаётся до установки override'а клиенту)
         if flow is None:
             api(c, "POST", "/authentication/flows", json={
                 "alias": FLOW_ALIAS,
@@ -115,8 +122,19 @@ def main() -> None:
                 "builtIn": False,
             })
             CHANGES.append(f"flow {FLOW_ALIAS}: created")
+            flow_id = api(c, "GET", "/authentication/flows").json()
+            flow_id = next(f["id"] for f in flow_id if f.get("alias") == FLOW_ALIAS)
         else:
-            print(f"flow {FLOW_ALIAS}: exists")
+            print(f"flow {FLOW_ALIAS}: exists (id={flow_id})")
+
+        # 2а) override клиента (значение — ID флоу; KC 26.8 updateClient)
+        if flow_id:
+            clients = api(c, "GET", "/clients?clientId=" + CLIENT_ID).json()
+            if clients and clients[0].get("authenticationFlowBindingOverrides", {}).get("browser") != flow_id:
+                cl = clients[0]
+                cl["authenticationFlowBindingOverrides"] = {"browser": flow_id}
+                api(c, "PUT", f"/clients/{cl['id']}", json=cl)
+                CHANGES.append(f"client {CLIENT_ID}: flow override set (id={flow_id})")
 
         # 3) Execution'ы флоу: auth-cookie (priority 10) и phone-call-auth (20, с конфигом)
         execs = api(c, "GET", f"/authentication/flows/{FLOW_ALIAS}/executions").json()
@@ -146,7 +164,8 @@ def main() -> None:
                 })
                 CHANGES.append(f"execution {prov}: requirement/priority set")
 
-        # конфиг SPI
+        # конфиг SPI: execution.detail.authenticatorConfig = UUID конфига;
+        # сам конфиг — GET /authentication/config/{uuid}
         wanted_cfg = {
             "verificationServiceUrl": VERIFY_SERVICE_URL,
             "serviceApiKey": VERIFY_API_KEY,
@@ -155,8 +174,11 @@ def main() -> None:
         spi_exec = by_provider.get(SPI)
         if spi_exec:
             detail = api(c, "GET", f"/authentication/executions/{spi_exec['id']}").json()
-            cfgs = detail.get("configuration") or {}
-            if cfgs.get("alias") == cfg_alias and cfgs.get("config", {}).get("serviceApiKey") == VERIFY_API_KEY:
+            cfg_uuid = detail.get("authenticatorConfig")
+            current = None
+            if cfg_uuid:
+                current = api(c, "GET", f"/authentication/config/{cfg_uuid}").json()
+            if current and current.get("alias") == cfg_alias and (current.get("config") or {}).get("serviceApiKey") == VERIFY_API_KEY:
                 print(f"execution {SPI} config: ok")
             else:
                 api(c, "POST", f"/authentication/executions/{spi_exec['id']}/config", json={

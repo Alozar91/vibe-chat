@@ -186,12 +186,23 @@ def test_normalize_phone(raw: str, expected: str) -> None:
     assert normalize_phone(raw) == expected
 
 
-@pytest.mark.parametrize("raw", ["12345", "7999123456", "99912345678", "812345678901", "abc", ""])
+@pytest.mark.parametrize("raw", ["12345", "99912345678", "812345678901", "abc", ""])
 def test_normalize_phone_invalid(raw: str) -> None:
     from fastapi import HTTPException
 
     with pytest.raises(HTTPException):
         normalize_phone(raw)
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("9991234567", "79991234567"),  # 10 цифр — как в SPI
+        ("8003330999", "78003330999"),
+    ],
+)
+def test_normalize_phone_10_digits(raw: str, expected: str) -> None:
+    assert normalize_phone(raw) == expected
 
 
 # --- старт верификации (MOCK) ---

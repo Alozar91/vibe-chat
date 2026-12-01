@@ -15,6 +15,26 @@ export interface User {
   last_seen_at: string | null
 }
 
+/** Свои данные (GET/PATCH /users/me): телефон виден только себе (§20).
+ * Телефон используется только для входа; поиск — по username. */
+export interface Me extends User {
+  phone: string | null
+  phone_verified_at: string | null
+  phone_visibility: 'hidden' | 'visible'
+}
+
+export interface PhoneVerifyStart {
+  verification_id: string
+  call_number: string
+  ttl: number
+}
+
+export interface PhoneVerifyStatus {
+  verification_id: string
+  status: 'pending' | 'verified' | 'expired'
+  ttl_left: number
+}
+
 export interface ChatMember {
   user_id: string
   role: 'owner' | 'admin' | 'member'

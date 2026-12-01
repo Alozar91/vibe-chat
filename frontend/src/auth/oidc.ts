@@ -54,6 +54,20 @@ export function getAccessToken(): string | undefined {
   return tokenGetter()
 }
 
+/** Вход по номеру телефона (§20): authorize через отдельный KC-клиент
+ * frontend-phone (PKCE, тот же redirect-хост). Код этого клиента SPA не
+ * обменивает — колбэк-страница сразу перезапускает обычный вход основного
+ * клиента (KC-сессия уже установлена звонком, auth-cookie проходит мгновенно).
+ */
+export function signinPhoneRedirect(): void {
+  const mgr = new UserManager({
+    ...oidcConfig,
+    client_id: 'frontend-phone',
+    redirect_uri: window.location.origin + APP_BASE + '/phone-callback',
+  })
+  void mgr.signinRedirect()
+}
+
 /** Хуки для configureAuthHooks (api/client.ts) — вызываются внутри AuthProvider. */
 export function useAuthHooks() {
   const auth = useAuth()

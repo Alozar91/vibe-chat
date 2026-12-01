@@ -45,8 +45,11 @@ logger = logging.getLogger("vibe.phone")
 
 
 def normalize_phone(raw: str) -> str:
-    """Канонический формат SPI: только цифры, 8→7, строго 11 цифр с ведущей 7."""
+    """Канонический формат SPI: только цифры; 10 цифр → 7…, 8→7;
+    строго 11 цифр с ведущей 7 (и значением ≥ 7e10, как в SPI)."""
     digits = "".join(ch for ch in (raw or "") if ch.isdigit())
+    if len(digits) == 10:
+        digits = "7" + digits
     if len(digits) == 11 and digits.startswith("8"):
         digits = "7" + digits[1:]
     if len(digits) != 11 or not digits.startswith("7"):
@@ -54,6 +57,14 @@ def normalize_phone(raw: str) -> str:
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "invalid phone: expected 11 digits starting with 7",
         )
+    try:
+        if int(digits) < 70000000000:
+            raise ValueError
+    except ValueError as e:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "invalid phone: expected 11 digits starting with 7",
+        ) from e
     return digits
 
 

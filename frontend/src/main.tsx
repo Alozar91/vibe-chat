@@ -22,7 +22,12 @@ const queryClient = new QueryClient({
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <AuthProvider {...oidcConfig}>
+      <AuthProvider
+        {...oidcConfig}
+        // /phone-callback — код клиента frontend-phone не обменивается здесь (§20):
+        // KC-сессия уже установлена звонком, страница сама запускает обычный вход
+        skipSigninCallback={window.location.pathname.endsWith('/phone-callback')}
+      >
         <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '') || undefined}>
           <App />
         </BrowserRouter>

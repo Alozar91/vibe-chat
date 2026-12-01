@@ -9,7 +9,8 @@
 import { useEffect } from 'react'
 import { useAuth } from 'react-oidc-context'
 import { Link, useNavigate } from 'react-router-dom'
-import { MessageSquare } from 'lucide-react'
+import { MessageSquare, Phone } from 'lucide-react'
+import { signinPhoneRedirect } from '@/auth/oidc'
 
 export function LoginPage() {
   const auth = useAuth()
@@ -54,6 +55,13 @@ export function LoginPage() {
             className="rounded-lg bg-accent py-2 text-sm font-medium text-white hover:bg-accent-hover"
           >
             Войти
+          </button>
+          <button
+            onClick={() => signinPhoneRedirect()}
+            className="flex items-center justify-center gap-2 rounded-lg border border-border py-2 text-sm text-muted hover:border-accent hover:text-text"
+          >
+            <Phone className="size-4" />
+            Войти по телефону
           </button>
           <Link
             to="/register"
