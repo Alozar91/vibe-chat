@@ -12,26 +12,31 @@ import json
 import logging
 import secrets
 import urllib.parse
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from app.api.deps import UserDep
 from app.core.config import get_settings
 from app.db.session import get_db
 from app.models.phone_verification import PhoneVerification
+from app.models.user import User as UserModel
 from app.schemas.phone import (
     PhoneBindIn,
     PhoneVerifyStartIn,
     PhoneVerifyStartOut,
     PhoneVerifyStatusOut,
+    RegisterPhoneCompleteIn,
+    RegisterPhoneStartIn,
     SimulateIn,
     SpiStartIn,
     SpiStartOut,
     SpiStatusOut,
 )
-from app.schemas.user import MeOut
-from app.services import phone_verify
+from app.schemas.user import MeOut, RegisterPhoneCompleteOut
+from app.services import phone_register, phone_verify
 from app.services.phone_verify import (
     STATUS_PENDING,
+    _require_kc_admin_secret,
     format_call_number,
     get_for_user,
     mark_verified,
@@ -39,6 +44,7 @@ from app.services.phone_verify import (
     start_verification,
     status_of,
 )
+from app.services.server_info import require_join_code
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -76,11 +82,23 @@ def _phone_auth_configured() -> None:
 async def spi_start(
     body: SpiStartIn, db: DbDep, _: None = Depends(require_verify_api_key)
 ) -> SpiStartOut:
-    """Начать верификацию (вход по телефону): SPI вызывает при автостарте/форме."""
+    """Начать верификацию (вход по телефону): SPI вызывает при автостарте/форме.
+
+    Reuse (§20.8): если номер недавно верифицирован звонком (регистрация по
+    номеру или привязка в профиле), возвращаем ЭТУ верификацию без нового
+    звонка — proof-of-possession свежий, лишние траты баланса не нужны.
+    """
     _phone_auth_configured()
-    v = await start_verification(
-        db, phone_raw=body.phone, user_id=None, session_ref=body.session_ref
-    )
+    phone = phone_verify.normalize_phone(body.phone)
+    recent = await phone_verify.recent_verified_by_phone(db, phone)
+    if recent is not None:
+        return SpiStartOut(
+            verification_id=recent.id,
+            call_number=format_call_number(recent.call_number),
+            ttl=int((recent.expires_at - recent.created_at).total_seconds()),
+            mock=bool(get_settings().phone_mock),
+        )
+    v = await start_verification(db, phone_raw=phone, user_id=None, session_ref=body.session_ref)
     return SpiStartOut(
         verification_id=v.id,
         call_number=format_call_number(v.call_number),
@@ -147,6 +165,83 @@ async def bind_phone(body: PhoneBindIn, me: UserDep, db: DbDep) -> MeOut:
 async def unbind_phone(me: UserDep, db: DbDep) -> MeOut:
     updated = await phone_verify.unbind_phone(db, me)
     return MeOut.model_validate(updated)
+
+
+# --- Регистрация по номеру (§20.8): правила доступа как у /auth/register ---
+
+
+@router.post(
+    "/auth/register/phone/start",
+    response_model=PhoneVerifyStartOut,
+    status_code=201,
+    dependencies=[Depends(require_join_code)],
+)
+async def register_phone_start(body: RegisterPhoneStartIn, db: DbDep) -> PhoneVerifyStartOut:
+    """Старт регистрации по номеру: проверка инвайта ДО звонка → верификация."""
+    _phone_auth_configured()
+    phone = phone_verify.normalize_phone(body.phone)
+    if (await db.scalars(select(UserModel).where(UserModel.phone == phone))).first() is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "phone already registered")
+    await phone_register.check_invite_pre_start(
+        db,
+        invite_code=body.invite_code,
+        open_registration=get_settings().open_registration,
+    )
+    _require_kc_admin_secret()
+    v = await start_verification(db, phone_raw=phone, user_id=None)
+    return PhoneVerifyStartOut(
+        verification_id=v.id,
+        call_number=format_call_number(v.call_number),
+        ttl=int((v.expires_at - v.created_at).total_seconds()),
+    )
+
+
+@router.get(
+    "/auth/register/phone/status/{verification_id}",
+    response_model=PhoneVerifyStatusOut,
+    dependencies=[Depends(require_join_code)],
+)
+async def register_phone_status(verification_id: str, db: DbDep) -> PhoneVerifyStatusOut:
+    """Статус верификации при регистрации по номеру (§20.8, без аутентификации).
+
+    verification_id — секрет (uuid4): раскрывает только статус/номер звонка,
+    логин по нему невозможен (номер должен совпасть с атрибутом аккаунта).
+    """
+    v = await db.get(PhoneVerification, verification_id)
+    if v is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "verification not found")
+    st = status_of(v)
+    ttl_left = max(0, int((v.expires_at - datetime.now(UTC)).total_seconds())) if st != "expired" else 0
+    return PhoneVerifyStatusOut(
+        verification_id=v.id, status=st, call_number=format_call_number(v.call_number), ttl_left=ttl_left
+    )
+
+
+@router.post(
+    "/auth/register/phone/complete",
+    response_model=RegisterPhoneCompleteOut,
+    status_code=201,
+    dependencies=[Depends(require_join_code)],
+)
+async def register_phone_complete(body: RegisterPhoneCompleteIn, db: DbDep) -> RegisterPhoneCompleteOut:
+    """Создание аккаунта по verified-верификации (без пароля, §20.8).
+
+    Инвайт потребляется атомарно здесь; KC-аккаунт без пароля с атрибутом
+    phoneNumber; локальный пользователь с phone + keycloak_sub. Автовход —
+    на фронтенде (frontend-phone, reuse верификации — без второго звонка).
+    """
+    _phone_auth_configured()
+    _require_kc_admin_secret()
+    user = await phone_register.register_by_phone(
+        db,
+        verification_id=body.verification_id,
+        display_name=body.display_name,
+        invite_code=body.invite_code,
+        open_registration=get_settings().open_registration,
+    )
+    return RegisterPhoneCompleteOut(
+        id=user.id, username=user.username, display_name=user.display_name, phone=user.phone or ""
+    )
 
 
 # --- Вебхук Plusofon (публичный, без аутентификации) ---

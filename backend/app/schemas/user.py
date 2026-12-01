@@ -53,3 +53,39 @@ class UserUpdateIn(BaseModel):
     # Видимость номера для других (§20.5): hidden | visible. Сам номер через
     # PATCH не меняется никогда — только через верификацию звонком.
     phone_visibility: str | None = Field(default=None, pattern="^(hidden|visible)$")
+
+
+# --- Способы входа (§20.9) ---
+
+
+class RegisterPhoneCompleteOut(BaseModel):
+    """Ответ /auth/register/phone/complete (§20.8): клиенту нужен username."""
+
+    id: str
+    username: str
+    display_name: str
+    phone: str
+
+
+class AuthMethodsOut(BaseModel):
+    """GET /users/me/auth-methods: какие способы входа настроены."""
+
+    has_password: bool
+
+
+class UsernameChangeIn(BaseModel):
+    """PUT /users/me/username: смена логина; подтверждение паролем, если он задан."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    username: str = Field(min_length=3, max_length=32)
+    current_password: str | None = Field(default=None, min_length=1, max_length=255)
+
+
+class PasswordChangeIn(BaseModel):
+    """PUT /users/me/password: задать (без пароля) или сменить (с подтверждением)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: str | None = Field(default=None, min_length=1, max_length=255)
+    new_password: str = Field(min_length=8, max_length=255)

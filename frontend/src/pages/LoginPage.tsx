@@ -69,6 +69,13 @@ export function LoginPage() {
           >
             Зарегистрироваться
           </Link>
+          <Link
+            to="/register-phone"
+            className="flex items-center justify-center gap-2 rounded-lg border border-border py-2 text-sm text-muted hover:border-accent hover:text-text"
+          >
+            <Phone className="size-4" />
+            Регистрация по номеру
+          </Link>
         </div>
       </div>
     </div>

@@ -29,6 +29,19 @@ export interface PhoneVerifyStart {
   ttl: number
 }
 
+/** Регистрация по номеру (§20.8): аккаунт без пароля, вход — только по номеру. */
+export interface RegisterPhoneComplete {
+  id: string
+  username: string
+  display_name: string
+  phone: string
+}
+
+/** Способы входа (§20.9). */
+export interface AuthMethods {
+  has_password: boolean
+}
+
 export interface PhoneVerifyStatus {
   verification_id: string
   status: 'pending' | 'verified' | 'expired'

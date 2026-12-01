@@ -10,6 +10,7 @@ import { ChatPage } from '@/pages/ChatPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { PhoneCallbackPage } from '@/pages/PhoneCallbackPage'
 import { RegisterPage } from '@/pages/RegisterPage'
+import { RegisterPhonePage } from '@/pages/RegisterPhonePage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { ChatsLayout } from '@/components/ChatsLayout'
 import { CallOverlay } from '@/components/CallOverlay'
@@ -59,6 +60,7 @@ export default function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/phone-callback" element={<PhoneCallbackPage />} />
       <Route path="/register" element={<RegisterPage />} />
+      <Route path="/register-phone" element={<RegisterPhonePage />} />
       <Route
         element={
           <AuthGate>

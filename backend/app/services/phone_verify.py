@@ -208,6 +208,29 @@ def latest_pending_by_phone(phone: str) -> Select[PhoneVerification]:
     )
 
 
+async def recent_verified_by_phone(db: AsyncSession, phone: str) -> PhoneVerification | None:
+    """Недавняя verified-верификация номера (§20.8 reuse).
+
+    Если регистрация/привязка номера только что подтвердились звонком, вход
+    по телефону может вернуть ЭТУ верификацию вместо нового звонка: звонок
+    свежий, proof-of-possession уже есть. Не ограничиваем purpose: любой тип
+    верифицируется звонком с самого номера, а логин всё равно ведёт в аккаунт,
+    найденный SPI по атрибуту phoneNumber (кросс-юзерного эффекта нет).
+    """
+    cutoff = datetime.now(UTC) - timedelta(seconds=get_settings().phone_verify_reuse_seconds)
+    stmt = (
+        select(PhoneVerification)
+        .where(
+            PhoneVerification.phone == phone,
+            PhoneVerification.status == STATUS_VERIFIED,
+            PhoneVerification.verified_at >= cutoff,
+        )
+        .order_by(PhoneVerification.verified_at.desc())
+        .limit(1)
+    )
+    return (await db.scalars(stmt)).first()
+
+
 async def bind_phone(db: AsyncSession, me: User, verification_id: str) -> User:
     """Привязка verified-номера: users.phone + KC-атрибут phoneNumber.
 
@@ -256,8 +279,12 @@ async def bind_phone(db: AsyncSession, me: User, verification_id: str) -> User:
 
 
 async def unbind_phone(db: AsyncSession, me: User) -> User:
-    """Отвязка: очистка полей + снятие KC-атрибута (тот же порядок согласованности)."""
-    from app.services.keycloak_admin import KeycloakAdminClient
+    """Отвязка: очистка полей + снятие KC-атрибута (тот же порядок согласованности).
+
+    Guard (§20.9): без пароля номер — единственный способ входа; отвязка
+    оставила бы аккаунт без способов входа — 409.
+    """
+    from app.services import keycloak_admin as kca  # noqa: PLC0415
 
     if not me.phone:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "phone is not bound")
@@ -265,12 +292,17 @@ async def unbind_phone(db: AsyncSession, me: User) -> User:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, "account is not linked to Keycloak"
         )
+    _require_kc_admin_secret()
+    if not await kca.has_password(me.keycloak_sub):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "set a password before unbinding the phone (otherwise no login method remains)",
+        )
 
     prev_phone, prev_verified_at = me.phone, me.phone_verified_at
     me.phone, me.phone_verified_at = None, None
-    _require_kc_admin_secret()
     try:
-        admin = KeycloakAdminClient.from_settings()
+        admin = kca.KeycloakAdminClient.from_settings()
         await admin.update_user_attributes(me.keycloak_sub, {"phoneNumber": None})
         await db.commit()
     except Exception as e:

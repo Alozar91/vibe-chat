@@ -59,13 +59,13 @@ export function getAccessToken(): string | undefined {
  * обменивает — колбэк-страница сразу перезапускает обычный вход основного
  * клиента (KC-сессия уже установлена звонком, auth-cookie проходит мгновенно).
  */
-export function signinPhoneRedirect(): void {
+export function signinPhoneRedirect(loginHint?: string): void {
   const mgr = new UserManager({
     ...oidcConfig,
     client_id: 'frontend-phone',
     redirect_uri: window.location.origin + APP_BASE + '/phone-callback',
   })
-  void mgr.signinRedirect()
+  void mgr.signinRedirect({ login_hint: loginHint || undefined })
 }
 
 /** Хуки для configureAuthHooks (api/client.ts) — вызываются внутри AuthProvider. */

@@ -60,10 +60,22 @@ class FakeValkey:
 class FakeKCAdmin:
     """KC Admin API: атрибуты пишутся в память (bind/unbind проверяют согласованность)."""
 
-    def __init__(self) -> None:
+    def __init__(self, *args: object, **kwargs: object) -> None:
         self.attributes: dict[str, dict[str, list[str]]] = {}
         self.fail = False
         self.calls: list[tuple[str, dict[str, list[str] | None]]] = []
+        self.credentials: set[str] = set()  # kc_id с заданным паролем (§20.9)
+
+    async def _token(self) -> str:
+        return "fake-token"
+
+    async def has_password(self, kc_user_id: str) -> bool:
+        return kc_user_id in self.credentials
+
+    async def set_password(self, *, kc_user_id: str, password: str) -> None:
+        if self.fail:
+            raise RuntimeError("kc down")
+        self.credentials.add(kc_user_id)
 
     async def update_user_attributes(
         self, kc_user_id: str, attributes: dict[str, list[str] | None]
@@ -427,6 +439,11 @@ async def test_unbind(db: AsyncSession, actors: Actors, phone_env: FakeKCAdmin) 
         v = (await db.scalars(select(PhoneVerification).where(PhoneVerification.id == out["verification_id"]))).one()
         await _webhook(c, v.key)
         await c.post("/api/v1/users/me/phone/bind", json={"verification_id": out["verification_id"]})
+        # Guard §20.9: без пароля отвязывать нельзя (останется без способов входа)
+        r = await c.delete("/api/v1/users/me/phone")
+        assert r.status_code == 409
+        assert fake_kc_holder.kc is not None
+        fake_kc_holder.kc.credentials.add("sub-a")  # пароль задан → отвязка ок
         r = await c.delete("/api/v1/users/me/phone")
         assert r.status_code == 200
         assert r.json()["phone"] is None

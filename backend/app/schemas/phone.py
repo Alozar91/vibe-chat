@@ -1,6 +1,6 @@
 """API-контракты телефона (обратный Flash Call, §20)."""
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class PhoneVerifyStartIn(BaseModel):
@@ -52,3 +52,25 @@ class SimulateIn(BaseModel):
 
     verification_id: str | None = None
     phone: str | None = None
+
+
+# --- Регистрация по номеру (§20.8) ---
+
+
+class RegisterPhoneStartIn(BaseModel):
+    """POST /auth/register/phone/start: инвайт обязателен в закрытом режиме."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    phone: str = Field(min_length=5, max_length=32)
+    invite_code: str | None = None
+
+
+class RegisterPhoneCompleteIn(BaseModel):
+    """POST /auth/register/phone/complete: verified-верификация → аккаунт."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    verification_id: str
+    display_name: str | None = Field(default=None, min_length=1, max_length=255)
+    invite_code: str | None = None

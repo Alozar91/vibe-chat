@@ -5,7 +5,14 @@ from typing import Annotated
 from app.api.deps import UserDep
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.user import MeOut, UserOut, UserUpdateIn
+from app.schemas.user import (
+    AuthMethodsOut,
+    MeOut,
+    PasswordChangeIn,
+    UsernameChangeIn,
+    UserOut,
+    UserUpdateIn,
+)
 from app.services import profile as profile_service
 from fastapi import APIRouter, Depends
 from sqlalchemy import or_, select
@@ -51,3 +58,33 @@ async def search_users(q: str, me: UserDep, db: DbDep) -> list[UserOut]:
     )
     found = (await db.scalars(stmt)).all()
     return [UserOut.model_validate(u) for u in found]
+
+
+# --- Способы входа (§20.9) ---
+
+
+@router.get("/users/me/auth-methods", response_model=AuthMethodsOut)
+async def auth_methods(me: UserDep) -> AuthMethodsOut:
+    """Какие способы входа настроены: пароль (KC credentials); телефон — в MeOut."""
+    from app.services import keycloak_admin as kca  # noqa: PLC0415
+
+    if not me.keycloak_sub:
+        return AuthMethodsOut(has_password=False)
+    return AuthMethodsOut(has_password=await kca.has_password(me.keycloak_sub))
+
+
+@router.put("/users/me/username", response_model=MeOut)
+async def change_username(
+    body: UsernameChangeIn, me: UserDep, db: DbDep
+) -> MeOut:
+    """Смена логина: подтверждение текущим паролем (если задан) → KC → DB (§20.9)."""
+    updated = await profile_service.change_username(db, me, body.username, body.current_password)
+    return MeOut.model_validate(updated)
+
+
+@router.put("/users/me/password", status_code=204)
+async def change_password(body: PasswordChangeIn, me: UserDep, db: DbDep) -> None:
+    """Задать (аккаунт из §20.8) или сменить пароль: подтверждение текущим (ROPC), §20.9."""
+    await profile_service.set_password(
+        db, me, current_password=body.current_password, new_password=body.new_password
+    )
