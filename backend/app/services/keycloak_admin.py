@@ -132,16 +132,23 @@ class KeycloakAdminClient:
             )
             if resp.status_code != 200:
                 raise HTTPException(status.HTTP_502_BAD_GATEWAY, "keycloak user lookup failed")
-            attrs: dict[str, list[str]] = dict(resp.json().get("attributes") or {})
+            user = resp.json()
+            # KC 26.8 при editUsernameAllowed=true валидирует PUT-представление
+            # строже: без username в теле — 400 "User name is missing". Отдаём
+            # текущий username как есть (частичный PUT остальное не трогает).
+            attrs: dict[str, list[str]] = dict(user.get("attributes") or {})
             for key, value in attributes.items():
                 if value is None:
                     attrs.pop(key, None)
                 else:
                     attrs[key] = value
+            body: dict[str, object] = {"attributes": attrs}
+            if user.get("username") is not None:
+                body["username"] = user["username"]
             resp = await client.put(
                 f"{self._base_url}/admin/realms/{self._realm}/users/{kc_user_id}",
                 headers=headers,
-                json={"attributes": attrs},
+                json=body,
             )
         if resp.status_code != 204:
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, "keycloak attribute update failed")
