@@ -5,20 +5,76 @@
   "registrationAllowed": false,
   "loginWithEmailAllowed": true,
   "requiredActions": [
-    { "alias": "TERMS_AND_CONDITIONS", "enabled": false, "defaultAction": false },
-    { "alias": "UPDATE_PROFILE", "enabled": false, "defaultAction": false },
-    { "alias": "VERIFY_EMAIL", "enabled": false, "defaultAction": false },
-    { "alias": "CONFIGURE_TOTP", "enabled": false, "defaultAction": false },
-    { "alias": "UPDATE_PASSWORD", "enabled": false, "defaultAction": false },
-    { "alias": "UPDATE_EMAIL", "enabled": false, "defaultAction": false },
-    { "alias": "delete_account", "enabled": false, "defaultAction": false },
-    { "alias": "webauthn-register", "enabled": false, "defaultAction": false },
-    { "alias": "webauthn-register-passwordless", "enabled": false, "defaultAction": false },
-    { "alias": "VERIFY_PROFILE", "enabled": false, "defaultAction": false },
-    { "alias": "delete_credential", "enabled": false, "defaultAction": false },
-    { "alias": "idp_link", "enabled": false, "defaultAction": false },
-    { "alias": "CONFIGURE_RECOVERY_AUTHN_CODES", "enabled": false, "defaultAction": false },
-    { "alias": "update_user_locale", "enabled": false, "defaultAction": false }
+    {
+      "alias": "TERMS_AND_CONDITIONS",
+      "enabled": false,
+      "defaultAction": false
+    },
+    {
+      "alias": "UPDATE_PROFILE",
+      "enabled": false,
+      "defaultAction": false
+    },
+    {
+      "alias": "VERIFY_EMAIL",
+      "enabled": false,
+      "defaultAction": false
+    },
+    {
+      "alias": "CONFIGURE_TOTP",
+      "enabled": false,
+      "defaultAction": false
+    },
+    {
+      "alias": "UPDATE_PASSWORD",
+      "enabled": false,
+      "defaultAction": false
+    },
+    {
+      "alias": "UPDATE_EMAIL",
+      "enabled": false,
+      "defaultAction": false
+    },
+    {
+      "alias": "delete_account",
+      "enabled": false,
+      "defaultAction": false
+    },
+    {
+      "alias": "webauthn-register",
+      "enabled": false,
+      "defaultAction": false
+    },
+    {
+      "alias": "webauthn-register-passwordless",
+      "enabled": false,
+      "defaultAction": false
+    },
+    {
+      "alias": "VERIFY_PROFILE",
+      "enabled": false,
+      "defaultAction": false
+    },
+    {
+      "alias": "delete_credential",
+      "enabled": false,
+      "defaultAction": false
+    },
+    {
+      "alias": "idp_link",
+      "enabled": false,
+      "defaultAction": false
+    },
+    {
+      "alias": "CONFIGURE_RECOVERY_AUTHN_CODES",
+      "enabled": false,
+      "defaultAction": false
+    },
+    {
+      "alias": "update_user_locale",
+      "enabled": false,
+      "defaultAction": false
+    }
   ],
   "defaultDefaultClientScopes": [
     "basic",
@@ -29,7 +85,7 @@
   ],
   "attributes": {
     "userProfileEnabled": "true",
-    "userProfile.config": "{\"attributes\":[{\"name\":\"username\",\"displayName\":\"${username}\",\"validations\":{\"length\":{\"min\":3,\"max\":255},\"username-prohibited-characters\":{},\"up-username-not-idn-homograph\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false}],\"groups\":[{\"name\":\"user-metadata\",\"displayHeader\":\"User metadata\",\"displayDescription\":\"Attributes, which refer to user metadata\"}]}"
+    "userProfile.config": "{\"attributes\": [{\"name\": \"username\", \"displayName\": \"${username}\", \"validations\": {\"length\": {\"min\": 3, \"max\": 255}, \"username-prohibited-characters\": {}, \"up-username-not-idn-homograph\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"phoneNumber\", \"displayName\": \"${phoneNumber}\", \"validations\": {}, \"permissions\": {\"view\": [\"admin\"], \"edit\": [\"admin\"]}, \"multivalued\": false}], \"groups\": [{\"name\": \"user-metadata\", \"displayHeader\": \"User metadata\", \"displayDescription\": \"Attributes, which refer to user metadata\"}]}"
   },
   "users": [
     {
@@ -130,6 +186,40 @@
         "kc-admin-api"
       ],
       "optionalClientScopes": []
+    },
+    {
+      "clientId": "frontend-phone",
+      "name": "Vibe Chat SPA — вход по телефону (§20)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "http://localhost:5173/*",
+        "http://localhost:3000/*",
+        "${VIBE_PUBLIC_URL}/*"
+      ],
+      "webOrigins": [
+        "http://localhost:5173",
+        "http://localhost:3000",
+        "${VIBE_PUBLIC_ORIGIN}"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "defaultClientScopes": [
+        "basic",
+        "profile",
+        "email",
+        "roles",
+        "web-origins",
+        "backend-api"
+      ],
+      "optionalClientScopes": [],
+      "authenticationFlowBindingOverrides": {
+        "browser": "phone-browser"
+      }
     }
   ],
   "clientScopes": [
@@ -439,6 +529,39 @@
             "access.token.claim": "true",
             "claim.name": "clientAddress",
             "jsonType.label": "String"
+          }
+        }
+      ]
+    }
+  ],
+  "authenticationFlows": [
+    {
+      "alias": "phone-browser",
+      "description": "Вход по номеру телефона (обратный Flash Call Plusofon, §20)",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-cookie",
+          "authenticatorFlow": false,
+          "requirement": "ALTERNATIVE",
+          "priority": 10,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "phone-call-auth",
+          "authenticatorFlow": false,
+          "requirement": "ALTERNATIVE",
+          "priority": 20,
+          "userSetupAllowed": false,
+          "authenticatorConfig": {
+            "alias": "vibe-phone",
+            "config": {
+              "verificationServiceUrl": "http://backend:8000",
+              "serviceApiKey": "${APP_PHONE_VERIFY_API_KEY}",
+              "userMode": "require"
+            }
           }
         }
       ]

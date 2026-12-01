@@ -5,7 +5,7 @@ from typing import Annotated
 from app.api.deps import UserDep
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.user import UserOut, UserUpdateIn
+from app.schemas.user import MeOut, UserOut, UserUpdateIn
 from app.services import profile as profile_service
 from fastapi import APIRouter, Depends
 from sqlalchemy import or_, select
@@ -16,23 +16,25 @@ router = APIRouter(tags=["users"])
 DbDep = Annotated[AsyncSession, Depends(get_db)]
 
 
-@router.get("/users/me", response_model=UserOut)
-async def read_me(me: UserDep) -> UserOut:
-    return UserOut.model_validate(me)
+@router.get("/users/me", response_model=MeOut)
+async def read_me(me: UserDep) -> MeOut:
+    """Себя — с телефоном (MeOut, §20.5); чужой UserOut телефонных полей не содержит."""
+    return MeOut.model_validate(me)
 
 
-@router.patch("/users/me", response_model=UserOut)
-async def update_me(body: UserUpdateIn, me: UserDep, db: DbDep) -> UserOut:
+@router.patch("/users/me", response_model=MeOut)
+async def update_me(body: UserUpdateIn, me: UserDep, db: DbDep) -> MeOut:
     """Персональные данные редактируются только в системе (§5): из JWT ничего не берётся.
 
     Частичное обновление: отсутствующее поле не меняется, явно переданный null —
     очистить. Аватар: avatar_file_id должен быть `ready`-файлом пользователя
-    (image), проверяется в сервисе.
+    (image), проверяется в сервисе. Телефон через PATCH не меняется — только
+    верификацией звонком (§20.2); phone_visibility — да.
     """
     updated = await profile_service.update_profile(
         db, user_id=me.id, updates=body.model_dump(exclude_unset=True)
     )
-    return UserOut.model_validate(updated)
+    return MeOut.model_validate(updated)
 
 
 @router.get("/users", response_model=list[UserOut])

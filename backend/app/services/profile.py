@@ -35,7 +35,10 @@ async def update_profile(
         if tz_name not in available_timezones():
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid IANA timezone")
 
-    allowed = {"display_name", "first_name", "last_name", "email", "avatar_file_id", "time_display", "timezone"}
+    allowed = {
+        "display_name", "first_name", "last_name", "email", "avatar_file_id",
+        "time_display", "timezone", "phone_visibility",  # телефон — только верификацией (§20.5)
+    }
     for key, value in updates.items():
         if key in allowed:
             setattr(user, key, value)

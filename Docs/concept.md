@@ -297,6 +297,13 @@ PATCH  /users/me                   # display_name, first_name, last_name, email,
 GET    /users?q=                   # поиск (люди и боты, флаг is_bot в ответе) для чатов/участников
 GET    /users/{id}
 
+# Телефон (§20, web): номер — только для авторизации, скрыт по умолчанию
+POST   /users/me/phone/verify          # {phone} → {verification_id, call_number, ttl} (звонок на 8-800, §20.2)
+GET    /users/me/phone/verify/{id}     # статус верификации: pending|verified|expired
+POST   /users/me/phone/bind            # {verification_id} — привязка verified-номера (+KC-атрибут)
+DELETE /users/me/phone                 # отвязка (очистка полей + KC-атрибут)
+POST   /phone/webhook                  # вебхук Plusofon (без аутентификации: IP-allowlist + сверка номера звонившего, §20.3)
+
 # Инвайты (платформенный админ)
 POST   /invites                    # {max_uses?, expires_at?} → {code} (код показывается один раз)
 GET    /invites                    # список с uses_count
@@ -374,7 +381,7 @@ GET    /app/version                # без аутентификации: {min_v
 
 - Вся конфигурация бэкенда — переменными окружения, префикс `APP_*` (pydantic-settings); `.env.example` — источник правды по составу. Для Silo два адреса: `SILO_INTERNAL_URL` (compose-сеть: HEAD при `complete`, чтение исходника thumbnail'а) и `SILO_PUBLIC_URL` (хост, зашиваемый в presigned URL — он входит в подпись и должен совпадать с тем, по которому ходит клиент).
 - Бэкапы (дефолт до уточнения у заказчика, §16): ежедневный `pg_dump` по расписанию (ночь, retention 14 дней) + снапшоты тома Silo; скрипты в `deploy/backup/`.
-- Keycloak: realm `vibe-chat` описывается realm-export'ом в `deploy/keycloak/`, чтобы поднимался воспроизводимо. В client-конфиге обязателен **audience mapper** (backend-api в `aud`), иначе строгая валидация `aud` на бэкенде отвергнет все токены; redirect URIs зависят от окружения — параметризовать или держать вариант файла на окружение.
+- Keycloak: realm `vibe-chat` описывается realm-export'ом в `deploy/keycloak/`, чтобы поднимался воспроизводимо. В client-конфиге обязателен **audience mapper** (backend-api в `aud`), иначе строгая валидация `aud` на бэкенде отвергнет все токены; redirect URIs зависят от окружения — параметризовать или держать вариант файла на окружение. С этапа «телефон» (§20) — провайдер `phone-verify-spi.jar` в `providers/` и клиент `frontend-phone` с флоу `phone-browser` (§20.6); `--import-realm` не обновляет существующий realm — изменения накатываются скриптом `apply_phone_auth.py`.
 - Dev-режим: `uvicorn --reload` и `vite` отдельно от compose-инфраструктуры (postgres/valkey/silo/keycloak в compose, приложения локально) — nginx не используется.
 - **Тестовый сервер рядом с другим проектом** (решено 2026-11-13): nginx — отдельный сервис системы, единая точка входа: `/know` → vibe-know (контейнерный kb-nginx на 127.0.0.1:8082), `/chat` → vibe-chat (frontend-контейнер на 127.0.0.1:8090). Полный пример конфига системного nginx — `deploy/nginx-location-snippet.conf` (обе секции + `/vibe-files/` + KC 8444 + map для WS). Vibe-chat публикует порты только на 127.0.0.1: frontend-nginx 8090 (SPA + `/chat/api/v1/` → backend + `/chat/livekit/` → LiveKit), backend 8002 (debug; 8001 занят kb-api), Keycloak 8081 (наружу через server-блок 8444 ssl), Silo S3 API 9002 (наружу `/vibe-files/` — proxy_pass БЕЗ слэша, путь передаётся как есть; presigned URL подписываются на `SILO_PUBLIC_URL`, который должен быть scheme://host БЕЗ пути — host и путь входят в подпись S3v4; фикс 2026-11-19: подпись на internal-endpoint с подменой host'а строкой давала 403 SignatureDoesNotMatch) и консоль 9003. LiveKit-медиа — напрямую: 7881/tcp + 50000–50100/udp, `livekit-server.yaml` (`use_external_ip: true`). SPA-подпуть: сборка с `VITE_BASE_PATH=/chat/` и `VITE_KC_URL=https://<домен>:8444` (адрес KC запекается в SPA) → Vite `base`, `BrowserRouter basename`, redirect_uri/WS-ticket/invite-ссылки — base-aware (при дефолтной сборке поведение не меняется). WS через системный nginx требует upgrade-заголовков на хопе (map $http_upgrade в сниппете). Параметры — `deploy/server.env` (по образцу `server.env.example`, не коммитится). В realm-export redirectUris — `${env.VIBE_PUBLIC_URL}` (`https://домен/chat`), webOrigins — `${env.VIBE_PUBLIC_ORIGIN}` (`https://домен`, origin без пути — CORS токен-запросов к KC:8444); включается `-Dkeycloak.migration.replace-placeholders=true`.
 - **Инцидент стенда 2026-11-25/26 (пересоздание без env)**: стек пересоздали командой без `--env-file deploy/server.env` → compose подставил пустые значения: `VIBE_DOMAIN` пустой → `APP_SILO_PUBLIC_URL=https://`, `APP_KEYCLOAK_URL=https://:8444`, `APP_LIVEKIT_WS_URL=wss:///chat/livekit`; `LIVEKIT_KEYS=": "` → контейнер livekit падал при старте («Could not parse keys», звонки мертвы); `APP_OPEN_REGISTRATION=false` вместо true; KC пересоздан без volume → пользователи realm'а стёрты (KC хранит данные в контейнерном H2, без volume — пересоздание = потеря пользователей; realm импортируется заново, пользователи восстанавливаются только `seed_admin`'ом и повторной регистрацией; сироты в БД — строки пользователей с kc_sub несуществующих KC-пользователей — остаются до ручной чистки). Восстановление 2026-11-26: `git checkout -- . && git pull`, `docker compose -f deploy/docker-compose.server.yml --env-file deploy/server.env up -d --build`, `alembic upgrade head` (+`device_tokens`), `seed_admin` (идемпотентно: перепривязал keycloak_sub админа к новому KC-пользователю, инвайт в БД сохранился). **Урок: `--env-file` обязателен**; exec-команды с миграциями тоже запускать с `--env-file` (иначе warnings о пустых переменных).
@@ -611,3 +618,94 @@ Join-модель реализована end-to-end: `POST /calls` в **group**-
 - **QR-код подключения** (`vibechat://join?server=...&code=...`; генерация в админ-секции веба, сканирование камерой) — фаза 2, MVP онбординга — ручной ввод.
 - **Миграция стенда KC `:8444` → `/kc`** — отдельный шаг этапа (перекладка nginx + compose + пере-логин всех сессий); дизайн работает и без неё.
 - Web-SPA остаётся «собери со своим env» — для self-host это норма; относительные URL (same-origin) — возможное упрощение позже.
+
+## 20. Авторизация по номеру телефона (обратный Flash Call, Plusofon — web; 2026-12-01)
+
+Вход/подтверждение владения номером без SMS: пользователь **сам звонит** на показанный ему номер 8-800 (обратный flash-call, call-to-auth Plusofon), Plusofon по вебхуку подтверждает, что звонил владелец номера. Референс-прототип: `github.com/Alozar91/keycloak-plusofon` (KC SPI `phone-call-auth` + FastAPI-сервис верификации + проверенный на стенде поток). В vibe-chat интегрируется **архитектура прототипа**, но верификационный сервис — сам vibe-chat backend (отдельное приложение из прототипа не деплоится).
+
+Границы (продуктовые решения):
+- Телефон — **только для авторизации** (вход и привязка номера). Поиск пользователей остаётся по `username`/`display_name` — по телефону никто и никогда не ищет.
+- Номер по умолчанию **скрыт от других**; видимость управляется самим пользователем (`phone_visibility`: `hidden` | `visible`).
+- **MVP — только web**; мобильный клиент — отдельным этапом (позже).
+- Регистрация не меняется: username+пароль обязательны, номер привязывается в профиле (вход по телефону у пользователя без привязанного номера недоступен).
+
+### 20.1 Компоненты
+
+| Компонент | Что | Примечание |
+|---|---|---|
+| KC realm `vibe-chat` | SPI `phone-call-auth` из прототипа (jar **без изменений**, `deploy/keycloak/providers/phone-verify-spi.jar`) в новом browser-флоу `phone-browser`; публичный OIDC-клиент `frontend-phone` (PKCE, только standard flow, **без** direct grants) с **client-level** override браузерного флоу | realm browser flow не меняется — парольный вход остаётся дефолтом; `userMode=require` — SPI не создаёт пользователей (аккаунты только через регистрацию, §5) |
+| Верификационный сервис | vibe-chat backend: эндпоинты для SPI `POST /api/verify/start`, `GET /api/verify/{id}/status` — **верхний уровень FastAPI** (вне `/api/v1`), пути захардкожены в `VerificationClient` SPI; защита `X-Api-Key` | KC → backend напрямую по docker-сети (`http://backend:8000`), наружу эти пути не публикуются; nginx (`/chat/api/v1/`) их не видит |
+| Вебхук Plusofon | `POST /api/v1/phone/webhook` (публичный через nginx) | IP-allowlist (`185.54.48.1`), сверка номера звонившего, one-time переход `pending→verified`; обычный v1-роут — поэтому `Depends(require_join_code)` на нём **не** навешивается (сервер-сервер) |
+| Данные | PostgreSQL: таблица `phone_verifications` + поля `users.phone`, `users.phone_verified_at`, `users.phone_visibility` | см. §20.4 |
+| Plusofon | аккаунт Flash Call **2713 «vibe-chat»** (отдельный от прототипного 2630 «test»); API `restapi.plusofon.ru`, `POST /api/v1/flash-call/call-to-auth` `{phone, hook_url}`, заголовки `Authorization: Bearer <FC-токен>` + `Client: 10553` | FC-токен — секрет `server.env` (`APP_PLUSOFON_FC_ACCOUNT_TOKEN`), вне git |
+| Синхронизация в KC | при bind/unbind бэкенд через Admin API (`backend-admin`, уже есть) пишет/снимает KC-атрибут `phoneNumber` у пользователя realm'а | см. §20.5 про исключение из «персональные данные только в PG» |
+
+### 20.2 Потоки
+
+**Привязка номера** (авторизованный пользователь, страница профиля):
+1. `POST /users/me/phone/verify {phone}` — нормализация, rate-limit, создание verification (purpose=link, `user_id` текущего), вызов Plusofon `call-to-auth`; ответ `{verification_id, call_number, ttl}`.
+2. Пользователь звонит на `call_number` со своего телефона.
+3. Вебхук: IP-allowlist → ключ (из ответа call-to-auth) → сверка номера звонившего → one-time `pending→verified`.
+4. Фронт поллит `GET /users/me/phone/verify/{id}` → `verified` → `POST /users/me/phone/bind {verification_id}` → phone свободен → запись в `users` + KC-атрибут → готово.
+5. Отвязка: `DELETE /users/me/phone` (очищает поля и KC-атрибут).
+
+**Вход по номеру** (неавторизованный):
+1. SPA «Войти по телефону»: ввод номера → redirect на KC authorize (`client_id=frontend-phone`, PKCE, `login_hint=<номер>` — SPI поддерживает автостарт верификации по login_hint, форма телефона пропускается).
+2. SPI: `POST /api/verify/start` (purpose=login, `user_id`=NULL) → страница «позвоните на номер …» с JS-автосабмитом (поллинг статуса каждые ~4 с, TTL 180 с).
+3. Звонок → вебхук → `verified` → SPI находит пользователя realm'а по KC-атрибуту `phoneNumber` → success.
+4. code → SPA: обмен токенов (PKCE, client `frontend-phone`) → `aud=backend-api` (тот же default-scope) → токены сохраняются в общий сессионный стор (как при ROPC-автовходе) → приложение.
+
+### 20.3 Безопасность (перенято у прототипа, проверено там)
+
+- **Одноразовость**: статус меняется только `pending→verified` (conditional UPDATE); повторная доставка вебхука — идемпотентна; `verified` и `expired` — терминальные для вебхука.
+- **Сверка звонившего**: если вебхук несёт номер звонившего (`phone|msisdn|cli|ani`) и он ≠ номеру верификации — 403 (защита от спуфинга caller ID).
+- **IP-allowlist**: вебхук принимает только с `185.54.48.1` (плюс доверие к `X-Forwarded-For` от системного nginx).
+- **TTL** 180 с, ленивое истечение при чтении; чистка старых строк — в периодический cleanup.
+- **Rate-limit**: не более 5 стартов верификации на номер за 10 мин (in-memory, как в прототипе).
+- **`X-Api-Key`** (`APP_PHONE_VERIFY_API_KEY`) на `/api/verify/*` — общий секрет бэкенда и конфига аутентификатора в realm.
+- Обратный звонок сам по себе доказывает владение SIM: звонит реальный владелец номера с тарифицируемого номера 8-800 (анонимность звонка Plusofon не гарантирует — номер вебхук несёт, мы его сверяем).
+- **MOCK-режим** (`APP_PHONE_MOCK=true` + `APP_PHONE_MOCK_CALL_NUMBER`): тестирование полного потока без реального телефона (ключ генерируется локально, подтверждение — dev-эндпоинтом `POST /api/v1/phone/dev/simulate` под `X-Api-Key`). Дефолт off.
+
+### 20.4 Схема данных
+
+```sql
+CREATE TABLE phone_verifications (
+    id          UUID PRIMARY KEY,            -- hex, отдаётся SPI/фронту
+    key         VARCHAR(64) UNIQUE NOT NULL, -- ключ из ответа call-to-auth (MOCK — сгенерированный, префикс mock-)
+    phone       VARCHAR(16) NOT NULL,        -- нормализованный 7XXXXXXXXXX (11 цифр, формат SPI)
+    user_id     UUID NULL REFERENCES users(id),  -- NOT NULL = purpose «link» (привязка в профиле); NULL = «login»
+    session_ref VARCHAR(255) NULL,
+    call_number VARCHAR(32) NOT NULL,
+    status      VARCHAR(16) NOT NULL DEFAULT 'pending',  -- pending|verified|expired
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at  TIMESTAMPTZ NOT NULL,
+    verified_at TIMESTAMPTZ NULL
+);
+CREATE UNIQUE INDEX ... ON users(phone) WHERE phone IS NOT NULL;  -- номер принадлежит одному пользователю
+ALTER TABLE users ADD COLUMN phone VARCHAR(16) NULL;
+ALTER TABLE users ADD COLUMN phone_verified_at TIMESTAMPTZ NULL;
+ALTER TABLE users ADD COLUMN phone_visibility VARCHAR(16) NOT NULL DEFAULT 'hidden';
+```
+
+Нормализация (та же, что в SPI — иначе SPI не найдёт пользователя по атрибуту): только цифры; `8XXXXXXXXXX → 7XXXXXXXXXX`; строго 11 цифр с ведущей `7` (РФ); прочие форматы — 422. Номер хранится **без `+`** — ровно в том виде, в котором SPI ищет `phoneNumber`.
+
+### 20.5 Приватность и Keycloak-атрибут (уточнение принципа §5)
+
+- `users.phone` — источник правды; в KC атрибут `phoneNumber` — **технический ключ аутентификации** (SPI ищет пользователя внутри realm'а, в нашу БД KC ходить не умеет). Это осознанное **исключение** из правила §5 «персональные данные не заводятся в KC»: атрибут не попадает в JWT (user profile: view/edit только admin), в клеймы не мапится, клиентом не читается; при unbind — снимается.
+- В API номер виден: **свой** — всегда (`GET /users/me`); **чужой** — только если владелец включил `phone_visibility=visible` (в поиске/участниках/карточках). Поиск по телефону не выполняется.
+- `PATCH /users/me` принимает `phone_visibility` (наравне с остальными персональными настройками).
+
+### 20.6 Конфигурация и деплой
+
+Env бэкенда (§13): `APP_PLUSOFON_FC_ACCOUNT_TOKEN` (FC-токен аккаунта 2713), `APP_PHONE_WEBHOOK_URL` (публичный URL вебхука, `https://домен/chat/api/v1/phone/webhook`), `APP_PHONE_VERIFY_API_KEY` (общий с SPI), `APP_PHONE_MOCK`/`APP_PHONE_MOCK_CALL_NUMBER`, `APP_PLUSOFON_API_BASE` (default `https://restapi.plusofon.ru`), `APP_PLUSOFON_CLIENT_ID` (default `10553`). Пустой FC-токен → привязка/вход по телефону отвечают 503 (как регистрация без Admin-секрета).
+
+Realm-артефакты (в `deploy/keycloak/`):
+- `providers/phone-verify-spi.jar` (копия собранного из прототипа; источник — `keycloak-plusofon/keycloak`, менять только при необходимости доработок SPI);
+- realm-export.json: клиент `frontend-phone` (redirectUris/webOrigins как у `frontend`, PKCE, direct grants **off**, `authenticationFlowBindingOverrides.browser = phone-browser`), флоу `phone-browser` (executions: `auth-cookie` ALTERNATIVE + `phone-call-auth` ALTERNATIVE; config: `verificationServiceUrl=http://backend:8000`, `serviceApiKey=${env.APP_PHONE_VERIFY_API_KEY}`, `userMode=require`), в user profile config — атрибут `phoneNumber` (view/edit только admin, не required).
+- **Живой стенд**: `--import-realm` не применяет изменения к существующему realm'у → идемпотентный скрипт `deploy/keycloak/apply_phone_auth.py` (Admin API: создать/обновить клиент и флоу, override, UP-конфиг) — для свежих инсталляций достаточно realm-export.
+
+### 20.7 Не входит в этап
+
+- Мобильный клиент (вход по телефону + отвязка) — отдельный этап, после web.
+- Восстановление пароля через номер, SMS-коды, вход без пароля вообще (телефон = единственный фактор) — не делается; обратный flash-call = владение SIM, не замена паролю.
+- Отображение номера в ленте/сообщениях (как у мессенджеров) — нет: номер живёт только в профиле и приватности.

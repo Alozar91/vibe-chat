@@ -15,6 +15,7 @@ from app.core.config import get_settings
 from app.models.chat import Chat
 from app.models.file import File
 from app.models.message import Attachment
+from app.models.phone_verification import PhoneVerification
 from app.models.user import User
 from sqlalchemy import delete, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -89,11 +90,26 @@ async def cleanup_orphan_ready(db: AsyncSession, *, now: datetime | None = None)
     return [f.id for f in orphans]
 
 
+async def cleanup_phone_verifications(db: AsyncSession, *, now: datetime | None = None) -> int:
+    """Верификации телефона (§20): строки старше 7 дней — мусор (verified
+    уже потреблены привязкой или истекли); ленивое истечение TTL — при чтении."""
+    cutoff = (now or datetime.now(UTC)) - timedelta(days=7)
+    stale = list(
+        (await db.scalars(select(PhoneVerification.id).where(PhoneVerification.created_at < cutoff))).all()
+    )
+    if not stale:
+        return 0
+    await db.execute(delete(PhoneVerification).where(PhoneVerification.id.in_(stale)))
+    await db.commit()
+    return len(stale)
+
+
 async def run_cleanup(db: AsyncSession, *, now: datetime | None = None) -> dict[str, int]:
     """Полный прогон; возвращает количество удалённых файлов по категориям."""
     pending = await cleanup_pending(db, now=now)
     orphan = await cleanup_orphan_ready(db, now=now)
-    result = {"pending": len(pending), "orphan_ready": len(orphan)}
-    if pending or orphan:
+    verifications = await cleanup_phone_verifications(db, now=now)
+    result = {"pending": len(pending), "orphan_ready": len(orphan), "phone_verifications": verifications}
+    if pending or orphan or verifications:
         logger.info("file cleanup: %s", result)
     return result

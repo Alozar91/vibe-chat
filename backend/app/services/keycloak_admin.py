@@ -18,6 +18,17 @@ from fastapi import HTTPException, status
 class KeycloakAdminClient:
     """Минимальный клиент Admin API: token + create user. Без внешних зависимостей."""
 
+    @classmethod
+    def from_settings(cls) -> "KeycloakAdminClient":
+        """Клиент из настроек без проверки секрета (вызывающий код решает, что с 503)."""
+        settings = get_settings()
+        return cls(
+            base_url=settings.keycloak_url,
+            realm=settings.keycloak_realm,
+            client_id=settings.keycloak_admin_client_id,
+            client_secret=settings.keycloak_admin_client_secret,
+        )
+
     def __init__(self, base_url: str, realm: str, client_id: str, client_secret: str) -> None:
         self._base_url = base_url.rstrip("/")
         self._realm = realm
@@ -91,6 +102,39 @@ class KeycloakAdminClient:
             )
         if resp.status_code not in (204, 404):
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, "keycloak rollback failed")
+
+    async def update_user_attributes(
+        self, kc_user_id: str, attributes: dict[str, list[str] | None]
+    ) -> None:
+        """Merge-обновление атрибутов пользователя realm'а; None — снять атрибут.
+
+        Используется для технического ключа phoneNumber (§20.5): SPI ищет
+        пользователя по атрибуту, в JWT/клеймы он не попадает. PUT user
+        representation меняет только переданные поля — существующие атрибуты
+        сохраняются (читаем текущие и мержим).
+        """
+        token = await self._token()
+        headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(
+                f"{self._base_url}/admin/realms/{self._realm}/users/{kc_user_id}",
+                headers=headers,
+            )
+            if resp.status_code != 200:
+                raise HTTPException(status.HTTP_502_BAD_GATEWAY, "keycloak user lookup failed")
+            attrs: dict[str, list[str]] = dict(resp.json().get("attributes") or {})
+            for key, value in attributes.items():
+                if value is None:
+                    attrs.pop(key, None)
+                else:
+                    attrs[key] = value
+            resp = await client.put(
+                f"{self._base_url}/admin/realms/{self._realm}/users/{kc_user_id}",
+                headers=headers,
+                json={"attributes": attrs},
+            )
+        if resp.status_code != 204:
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, "keycloak attribute update failed")
 
 
 def get_kc_admin() -> KeycloakAdminClient:

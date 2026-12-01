@@ -7,6 +7,7 @@ from app.models.device_token import DeviceToken
 from app.models.file import File
 from app.models.invite import Invite
 from app.models.message import Attachment, Message
+from app.models.phone_verification import PhoneVerification
 from app.models.reaction import Reaction
 from app.models.user import User
 
@@ -22,6 +23,7 @@ __all__ = [
     "File",
     "Invite",
     "Message",
+    "PhoneVerification",
     "Reaction",
     "User",
 ]

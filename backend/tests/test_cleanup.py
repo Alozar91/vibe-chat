@@ -141,7 +141,7 @@ async def test_cleanup_fresh_ready_not_touched(db: AsyncSession) -> None:
     await db.commit()
 
     result = await cl.run_cleanup(db)
-    assert result == {"pending": 0, "orphan_ready": 0}
+    assert result == {"pending": 0, "orphan_ready": 0, "phone_verifications": 0}
     assert await db.get(File, "f-fresh-ready") is not None
 
 
