@@ -5,6 +5,7 @@
  */
 
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { useMemo } from "react";
 import { useChats, useChatDetail } from "../../src/hooks/use-chats";
@@ -85,7 +86,9 @@ export default function ChatsScreen() {
   }, [chats.data]);
 
   return (
-    <View style={styles.container}>
+    // SafeAreaView top: единственный экран без своего SafeArea — раньше его
+    // проталкивал вниз нативный хедер, после headerShown:false уехал под статус-бар
+    <SafeAreaView style={styles.container} edges={["top"]}>
       <View style={styles.header}>
         <Text style={styles.headerTitle}>{t("chats.title")}</Text>
         <View style={styles.headerActions}>
@@ -106,7 +109,7 @@ export default function ChatsScreen() {
         <Text style={styles.empty}>{t("chats.empty")}</Text>
       ) : null}
       <FlatListLike chats={sorted} myId={myId} />
-    </View>
+    </SafeAreaView>
   );
 }
 
