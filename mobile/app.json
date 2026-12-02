@@ -2,7 +2,7 @@
   "expo": {
     "name": "Vibe Chat",
     "slug": "vibe-chat",
-    "version": "1.0.9",
+    "version": "1.0.12",
     "scheme": "vibechat",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -10,14 +10,15 @@
     "newArchEnabled": true,
     "android": {
       "package": "ru.vibe.chat.app",
-      "versionCode": 10,
+      "versionCode": 13,
       "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#ffffff"
       },
       "permissions": [
-        "POST_NOTIFICATIONS"
+        "POST_NOTIFICATIONS",
+        "android.permission.REQUEST_INSTALL_PACKAGES"
       ],
       "googleServicesFile": "./google-services.json"
     },

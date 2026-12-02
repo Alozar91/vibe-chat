@@ -183,6 +183,20 @@ export const ru = {
   "call.err_cam_switch": "Не удалось переключить камеру",
   "call.err_media_unreachable": "Медиа-сервер недоступен",
   "call.err_generic": "Не удалось выполнить звонок",
+  "upd.section": "Обновление",
+  "upd.version": "Версия {ver}",
+  "upd.check": "Проверить обновления",
+  "upd.checking": "Проверка…",
+  "upd.uptodate": "У вас последняя версия ({ver})",
+  "upd.available": "Доступна версия {ver}",
+  "upd.download": "Скачать и установить",
+  "upd.downloading": "Скачивание… {pct} %",
+  "upd.installerOpened": "Установщик открыт — завершите обновление там",
+  "upd.noUrl": "Сервер не указывает адрес обновления",
+  "upd.needPerm": "Разрешите установку из этого источника и повторите скачивание",
+  "upd.settings": "Настройки установки",
+  "upd.errNetwork": "сервер недоступен",
+  "upd.error": "Не удалось: {error}",
 } as const;
 
 export type I18nKey = keyof typeof ru;

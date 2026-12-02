@@ -28,6 +28,7 @@ import { theme, useThemedStyles } from "../../src/theme";
 import type { TimeDisplay } from "../../src/api/types";
 import { InviteAdminSection } from "../../src/components/invite-admin-section";
 import { PhoneSection } from "../../src/components/phone-section";
+import { UpdateSection } from "../../src/components/update-section";
 import { applyTheme, useThemeStore, type ThemeMode } from "../../src/theme";
 
 const TIME_DISPLAYS: TimeDisplay[] = ["browser", "as_sent", "fixed", "utc"];
@@ -240,6 +241,9 @@ export default function ProfileScreen() {
               {notifEnabled === false ? t("profile.notificationsOff") : t("profile.notificationsOn")}
             </Text>
           </Pressable>
+
+          <Text style={[styles.section, styles.label]}>{t("upd.section")}</Text>
+          <UpdateSection />
 
           <Text style={[styles.section, styles.label]}>{t("server.current")}</Text>
           <View style={styles.serverRow}>

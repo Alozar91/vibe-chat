@@ -18,7 +18,7 @@
 - `versionName` — семантическая, `versionCode` — монотонный счётчик, **бамп на каждой release-сборке**, в **двух местах синхронно**:
   - `mobile/app.json` → `expo.version` и `expo.android.versionCode`
   - `mobile/android/app/build.gradle` → `versionCode` / `versionName` (~строки 95–96)
-- Текущее состояние: **`1.0.9` / code `10`** (`… → 1.0.7`/8 → `1.0.8`/9 → `1.0.9`/10; 1.0.7 — убран нативный Stack-хедер login/register; 1.0.8 — убран нативный хедер chats; 1.0.9 — chats.tsx обёрнут в SafeAreaView top — был единственным экраном без SafeArea, после ухода нативного хедера его кастомный заголовок уехал под статус-бар).
+- Текущее состояние: **`1.0.12` / code `13`** (`… → 1.0.9`/10 → 1.0.10/11 (внутр.) → 1.0.11/12 (внутр., тест самообновления) → **`1.0.12`/13, раздаётся**; 1.0.10 — обновление изнутри: секция «Обновление» в профиле — проверка версии + скачивание APK со стенда + запуск системного установщика (§8.2); 1.0.7–1.0.9 — фикс нативных Stack-хедеров и SafeArea chats).
 - Клиент сравнивает с сервером `versionName` (семантика X.Y.Z, `src/services/app-version.ts`); `versionCode` в гейте не участвует.
 
 ```bash
@@ -133,6 +133,15 @@ MIUI (Xiaomi): при первой `adb install` на экране телефо�
 - Веб-страница входа: постоянная ссылка «Скачать приложение для Android (APK)» → `BASE_URL + downloads/vibe-chat-latest.apk` (относительная — работает на любом self-host с тем же раскладом; файла нет → 404). Точка правки — `frontend/src/pages/LoginPage.tsx` (`APK_URL`).
 - Баннер обновления в мобильном: `APP_DOWNLOAD_URL` в `server.env` → `GET /server/info` → `app_download_url` (§19.4); он же `EXPO_PUBLIC_APP_DOWNLOAD_URL`-замена для гейта новых сборок (гейт берёт URL из профиля сервера).
 - MIME `application/vnd.android.package-archive` в `/etc/nginx/mime.types` отсутствует — задаётся `default_type` в location.
+
+### 8.2 Обновление изнутри приложения (реализовано 2026-12-02, 1.0.10; e2e 1.0.11 → 1.0.12)
+
+- **Где**: профиль → «Обновление»: строка «Версия X (code)» + кнопка «Проверить обновления» (`src/components/update-section.tsx`, сервис `src/services/updater.ts`). Проверка — тот же `GET /app/version`, что баннер при старте; `latest > own` (семантика) + есть `app_download_url` из `/server/info` → «Доступна версия X» + «Скачать и установить».
+- **Механика**: скачивание `expo-file-system.createDownloadResumable` в кэш приложения (`vibe-chat-update.apk`, прогресс % в UI) → `getContentUriAsync` (FileProvider expo-file-system, authority `{package}.FileSystemFileProvider`) → `expo-intent-launcher.startActivityAsync("android.intent.action.VIEW", {data, type: apk, flags: FLAG_GRANT_READ_URI_PERMISSION})` → системный установщик.
+- **Манифест**: `<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>` (добавлен вручную в AndroidManifest.xml — prebuild не перезапускаем; продублирован в app.json android.permissions для будущих prebuild). При первом запуске установщика система сама покажет «Allow from this source?» → тумблер → возврат к установке (на AOSP 15 подтверждено: после выдачи разрешения установщик возвращается сам); наш UI на ошибке intent'а даёт кнопку «Настройки установки» (`ACTION_MANAGE_UNKNOWN_APP_SOURCES` + `package:` data).
+- **versionCode обязан расти**: установщик не принимает ту же версию («App not installed as package appears to be invalid» при повторной установке той же code) — обновление возможно только на строго больший code (правило бампа §2 это и так обеспечивает).
+- **Зависимость**: `expo-intent-launcher` ставился командой `npx expo install` (не `npm install` — свежая версия 58.x ломает expo-modules-autolinking SDK 53: «Field 'version' is required … Publication»; нужна SDK-версия 12.1.5).
+- **e2e (эмулятор API 35)**: 1.0.11 → проверка (сервер latest=1.0.12) → скачивание 142 МБ → установщик → выдача «Allow from this source» → Update → «App installed» → versionCode=13; сессия пережила обновление; повторная проверка — «У вас последняя версия (1.0.12)». На сервере `APP_LATEST_APP_VERSION=1.0.12` — баннер при старте тоже ведёт на новый APK.
 
 ## 9. Известные грабли
 
