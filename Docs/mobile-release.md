@@ -18,11 +18,10 @@
 - `versionName` — семантическая, `versionCode` — монотонный счётчик, **бамп на каждой release-сборке**, в **двух местах синхронно**:
   - `mobile/app.json` → `expo.version` и `expo.android.versionCode`
   - `mobile/android/app/build.gradle` → `versionCode` / `versionName` (~строки 95–96)
-- Текущее состояние: **`1.0.5` / code `6`** (`1.0.0`/1 → `1.0.1`/2 → `1.0.2`/3 → `1.0.3`/4 → `1.0.4`/5 → `1.0.5`/6; 1.0.5 — вход по номеру (§20.7a) + фикс client_id refresh'а; 1.0.4 — NSC trust-anchors: зашитый GlobalSign Root R46 — без него Android-хранилище не доверяло TLS стенда merch-vibe.ru, инцидент 2026-11-26).
+- Текущее состояние: **`1.0.6` / code `7`** (`1.0.0`/1 → … → `1.0.4`/5 → `1.0.5`/6 → `1.0.6`/7; 1.0.5 — вход по номеру (§20.7a) + фикс client_id refresh'а; 1.0.6 — тот же код, ПЕРЕподписан новым ключом — см. §3; 1.0.4 — NSC trust-anchors: зашитый GlobalSign Root R46 — без него Android-хранилище не доверяло TLS стенда merch-vibe.ru, инцидент 2026-11-26).
 - Клиент сравнивает с сервером `versionName` (семантика X.Y.Z, `src/services/app-version.ts`); `versionCode` в гейте не участвует.
 
 ```bash
-# бамп 1.0.1 → 1.0.2 (пример)
 cd mobile
 sed -i 's/versionCode 2/versionCode 3/; s/versionName "1.0.1"/versionName "1.0.2"/' android/app/build.gradle
 python3 - <<'EOF'
@@ -38,29 +37,31 @@ EOF
 
 ## 3. Keystore (подпись)
 
-- Файлы: `mobile/android/keystores/vibe-release.keystore` + `keystores/keystore.properties` (`storeFile`/`storePassword`/`keyAlias`/`keyPassword`, chmod 600). Оба — **вне git** (`mobile/android/.gitignore`).
-- **Бэкап вне репо** (обязателен): `~/.local/opt/keystore-backup/vibe-chat/`.
-- Потеря keystore = пользователи не смогут обновиться поверх (смена подписи блокирует установку) — только uninstall/reinstall с потерей локального кэша и push-токенов. Восстановление на новой машине — скопировать **оба** файла из бэкапа в `mobile/android/keystores/`.
-- `build.gradle` применяет release-signing **только при наличии** `keystore.properties`; без них сборка даёт `app-release-unsigned.apk` — это осознанный сигнал «окружение не настроено», молча подписывать debug-ключом нельзя.
-- Характеристики текущего ключа: RSA 2048, alias `vibe-release`, валидность ~30 лет (10950 дней), DN `CN=Vibe Chat Release, OU=IT, O=Vibe Chat, C=RU`.
+- **С 2026-12-02 канонический ключ сгенерирован на СЕРВЕРЕ** (стенд merch-vibe.ru): `mobile/android/keystores/vibe-release.keystore` + `keystores/keystore.properties` (RSA 2048, PKCS12, alias `vibe-release`, DN `CN=Vibe Chat Release, OU=IT, O=Vibe Chat, C=RU`, валидность ~30 лет), chmod 600, оба вне git; **бэкап на сервере**: `/root/.local/opt/keystore-backup/vibe-chat/`. Сборка release возможна прямо на сервере (JDK 21 `/opt/jdk/jdk-21.0.5+11`, SDK `/opt/android-sdk`, Gradle `--no-daemon -Dorg.gradle.jvmargs="-Xmx1536m -XX:MaxMetaspaceSize=512m"`, 2 vCPU ≈ 40 мин холодная / ~4 мин тёплая).
+- **Старый ключ (сборки 1.0.0–1.0.4, жил на dev-машине) — устарел**: APi-обновления 1.0.5+/новее поверх 1.0.0–1.0.4 блокируются сменой подписи (INSTALL_FAILED_UPDATE_INCOMPATIBLE) — сначала uninstall (проверено на эмуляторе 2026-12-02). Хранить старый ключ больше не нужно.
+- Потеря keystore = пользователи не смогут обновиться поверх (смена подписи блокирует установку) — только uninstall/reinstall с потерей локального кэша и push-токенов.
+- `build.gradle` читает `keystores/keystore.properties`; без них AGP падает на `:app:packageRelease` (`SigningConfig "release" is missing required property "storeFile"` — НЕ unsigned-APK, как говорилось ранее) — это осознанный сигнал «окружение не настроено», молча подписывать debug-ключом нельзя.
+- После генерации нового ключа — сразу бэкап вне машины; обновления поверх работают только при совпадении подписи.
 
 ## 4. Сборка
 
-```bash
-. ~/.profile
-cd mobile/android
-./gradlew assembleRelease
-# → app/build/outputs/apk/release/app-release.apk
-```
-
-Дальше — сохранить артефакт с именем версии (раздача по имени):
+Каноническая площадка сборки с 2026-12-02 — **сервер** (keystore и SDK там; на dev-машине больше не собрать — ключа нет):
 
 ```bash
-cp app/build/outputs/apk/release/app-release.apk \
-   ~/.local/opt/apk/vibe-chat/vibe-chat-<version>.apk
+# сервер (root@merch-vibe.ru): JAVA_HOME=/opt/jdk/jdk-21.0.5+11, ANDROID_HOME=/opt/android-sdk
+cd /root/vibe-chat/mobile/android
+JAVA_HOME=/opt/jdk/jdk-21.0.5+11 ANDROID_HOME=/opt/android-sdk ./gradlew assembleRelease \
+  --no-daemon -Dorg.gradle.jvmargs="-Xmx1536m -XX:MaxMetaspaceSize=512m"
+# → app/build/outputs/apk/release/app-release.apk (2 vCPU: ~40 мин холодная, ~4 мин тёплая)
+# ВАЖНО: -Xmx в CLI нельзя (Unknown command-line option '-X') — только через -Dorg.gradle.jvmargs;
+# память: 2 vCPU / 7 ГБ + swap 6 ГБ (без swap холодная сборка OOM-ится)
+
+cp app/build/outputs/apk/release/app-release.apk /opt/vibe/downloads/vibe-chat-latest.apk
+chmod 644 /opt/vibe/downloads/vibe-chat-latest.apk
+# → сразу доступно по https://<домен>/chat/downloads/vibe-chat-latest.apk (§8.1)
 ```
 
-Если правился нативный код (манифест, gradle, нативные зависимости) — сборка подхватит сама; если правился **только JS** — Gradle может посчитать таск up-to-date, см. §7 «env не запёкся».
+Dev-машина (если сборка там когда-нибудь понадобится снова): скопировать оба файла из бэкапа в `mobile/android/keystores/`, затем `. ~/.profile && cd mobile/android && ./gradlew assembleRelease` — артефакт сохраняется с именем версии (`cp … ~/.local/opt/apk/vibe-chat/vibe-chat-<version>.apk`). Если правился нативный код (манифест, gradle, нативные зависимости) — сборка подхватит сама; если правился **только JS** — Gradle может посчитать таск up-to-date, см. §7 «env не запёкся».
 
 ## 5. Проверка артефакта (перед раздачей)
 
@@ -125,9 +126,9 @@ MIUI (Xiaomi): при первой `adb install` на экране телефо�
 - Каналы: прямая ссылка на APK (стенд/HTTP-сервер), MDM, ручная передача. Пользователь один раз включает «Установка неизвестных приложений» для браузера/проводника; Play Protect может предупредить — «всё равно установить».
 - Ссылка для гейта: `EXPO_PUBLIC_APP_DOWNLOAD_URL` (запекается при сборке; не задана — текст-подсказка). Обновление в рантайме (баннер «доступна новая версия») — отложено (§3.8 андроид-дока).
 
-### 8.1 Раздача со стенда (реализовано 2026-12-01)
+### 8.1 Раздача со стенда (реализовано 2026-12-01, APK выложен 2026-12-02)
 
-- Файл на хосте: `/opt/vibe/downloads/vibe-chat-latest.apk` — **имя стабильное**, при новом релизе файл подменяется (`cp`, `chmod a+r`), ссылки не меняются.
+- Файл на хосте: `/opt/vibe/downloads/vibe-chat-latest.apk` — **имя стабильное**, при новом релизе файл подменяется (`cp`, `chmod a+r`), ссылки не меняются. Выложен 1.0.6 (code 7), проверено скачиванием в Chrome эмулятора (141 725 028 байт байт-в-байт, предупреждение «File might be harmful» — штатное для сторонних APK, «Download anyway»).
 - Системный nginx: `location /chat/downloads/ { alias /opt/vibe/downloads/; default_type application/vnd.android.package-archive; add_header Content-Disposition "attachment" always; add_header Cache-Control "no-store"; }` — длинный префикс перебивает `location /chat/` (прокси на frontend-контейнер); без кэша, т.к. файл обновляется под тем же именем.
 - Веб-страница входа: постоянная ссылка «Скачать приложение для Android (APK)» → `BASE_URL + downloads/vibe-chat-latest.apk` (относительная — работает на любом self-host с тем же раскладом; файла нет → 404). Точка правки — `frontend/src/pages/LoginPage.tsx` (`APK_URL`).
 - Баннер обновления в мобильном: `APP_DOWNLOAD_URL` в `server.env` → `GET /server/info` → `app_download_url` (§19.4); он же `EXPO_PUBLIC_APP_DOWNLOAD_URL`-замена для гейта новых сборок (гейт берёт URL из профиля сервера).
