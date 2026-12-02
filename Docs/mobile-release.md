@@ -18,7 +18,7 @@
 - `versionName` — семантическая, `versionCode` — монотонный счётчик, **бамп на каждой release-сборке**, в **двух местах синхронно**:
   - `mobile/app.json` → `expo.version` и `expo.android.versionCode`
   - `mobile/android/app/build.gradle` → `versionCode` / `versionName` (~строки 95–96)
-- Текущее состояние: **`1.0.6` / code `7`** (`1.0.0`/1 → … → `1.0.4`/5 → `1.0.5`/6 → `1.0.6`/7; 1.0.5 — вход по номеру (§20.7a) + фикс client_id refresh'а; 1.0.6 — тот же код, ПЕРЕподписан новым ключом — см. §3; 1.0.4 — NSC trust-anchors: зашитый GlobalSign Root R46 — без него Android-хранилище не доверяло TLS стенда merch-vibe.ru, инцидент 2026-11-26).
+- Текущее состояние: **`1.0.7` / code `8`** (`1.0.0`/1 → … → `1.0.5`/6 → `1.0.6`/7 → `1.0.7`/8; 1.0.5 — вход по номеру (§20.7a) + фикс client_id refresh'а; 1.0.6 — тот же код, ПЕРЕподписан новым ключом — см. §3; 1.0.7 — убран нативный Stack-хедер login/register (полоса наполовину скрыта под статус-баром, см. §9 android.md); 1.0.4 — NSC trust-anchors).
 - Клиент сравнивает с сервером `versionName` (семантика X.Y.Z, `src/services/app-version.ts`); `versionCode` в гейте не участвует.
 
 ```bash

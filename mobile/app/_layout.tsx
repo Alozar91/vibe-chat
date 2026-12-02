@@ -117,8 +117,11 @@ export default function RootLayout() {
           ) : null}
           <Stack>
             <Stack.Screen name="index" options={{ headerShown: false }} />
-            <Stack.Screen name="login" options={{ title: "Вход" }} />
-            <Stack.Screen name="register" options={{ title: "Регистрация" }} />
+            {/* login/register: свои заголовки в экране; нативный хедер Stack
+                (title + стрелка) рисуется под статус-баром (edge-to-edge,
+                targetSdk 35) и выглядит как «полоса наполовину скрыта» — §9 */}
+            <Stack.Screen name="login" options={{ headerShown: false }} />
+            <Stack.Screen name="register" options={{ headerShown: false }} />
             <Stack.Screen name="(app)" options={{ headerShown: false }} />
           </Stack>
         </View>
