@@ -28,6 +28,7 @@ import { theme, useThemedStyles } from "../../src/theme";
 import type { TimeDisplay } from "../../src/api/types";
 import { InviteAdminSection } from "../../src/components/invite-admin-section";
 import { PhoneSection } from "../../src/components/phone-section";
+import { AuthMethodsSection } from "../../src/components/auth-methods-section";
 import { UpdateSection } from "../../src/components/update-section";
 import { applyTheme, useThemeStore, type ThemeMode } from "../../src/theme";
 
@@ -232,8 +233,10 @@ export default function ProfileScreen() {
 
           {isAdmin ? <InviteAdminSection /> : null}
 
-          <Text style={[styles.section, styles.label]}>{t("profile.phone")}</Text>
           <PhoneSection />
+
+          <Text style={[styles.section, styles.label]}>{t("am.section")}</Text>
+          <AuthMethodsSection />
 
           <Text style={[styles.section, styles.label]}>{t("profile.notifications")}</Text>
           <Pressable style={styles.notifRow} onPress={() => void openNotificationSettings()}>

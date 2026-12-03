@@ -122,6 +122,12 @@ export const usersApi = {
     apiClient.patch<User>("/users/me", patch),
   /** Способы входа (§20.9): есть ли пароль (телефон — в MeOut). */
   authMethods: () => apiClient.get<{ has_password: boolean }>("/users/me/auth-methods"),
+  /** Смена username (§20.9): формат ^[a-z0-9_-]{3,32}$; пароль задан → подтверждение. */
+  changeUsername: (username: string, currentPassword?: string) =>
+    apiClient.put<User>("/users/me/username", { username, current_password: currentPassword }),
+  /** Задать/сменить пароль (§20.9): подтверждение текущим, если он есть. */
+  changePassword: (newPassword: string, currentPassword?: string) =>
+    apiClient.put<User>("/users/me/password", { new_password: newPassword, current_password: currentPassword }),
   /** Отвязка номера (§20.9): 409, если пароля нет — номер последний способ входа. */
   unbindPhone: () => apiClient.delete<void>("/users/me/phone"),
 };
