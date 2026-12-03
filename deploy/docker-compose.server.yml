@@ -57,7 +57,7 @@ services:
       # открытая регистрация без инвайт-кода (§5); false = только по кодам
       APP_OPEN_REGISTRATION: ${APP_OPEN_REGISTRATION:-false}
       # seed платформенного админа (python -m app.scripts.seed_admin, §13)
-      SEED_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD:-admin}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
       # Пуши (§18, §19.6): серверная возможность; off = FCM-токены не принимаются.
       # Для fcm нужны два файла (mount'ы ниже): SA-ключ проекта (секрет, deploy/secrets/,
       # НЕ в git — хостер кладёт свой) и google-services.json КЛИЕНТА (публичные
