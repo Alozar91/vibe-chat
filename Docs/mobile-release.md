@@ -18,7 +18,7 @@
 - `versionName` — семантическая, `versionCode` — монотонный счётчик, **бамп на каждой release-сборке**, в **двух местах синхронно**:
   - `mobile/app.json` → `expo.version` и `expo.android.versionCode`
   - `mobile/android/app/build.gradle` → `versionCode` / `versionName` (~строки 95–96)
-- Текущее состояние: **`1.0.19` / code `20`** (`… → 1.0.17`/18 → `1.0.18`/19 → **`1.0.19`/20**; 1.0.17 — автосоздание аккаунта при входе по новому номеру; 1.0.18 — маска телефона; 1.0.19 — `screenOptions={{headerShown:false}}` на обоих Stack (нативный хедер «login-phone» на новом экране, §9 android.md); грабля путей apiBase без слэша).
+- Текущее состояние: **`1.0.20` / code `21`** (`… → 1.0.18`/19 → `1.0.19`/20 → **`1.0.20`/21**; 1.0.17 — автосоздание аккаунта; 1.0.18 — маска телефона; 1.0.19 — screenOptions headerShown:false; 1.0.20 — секция «Способы входа» в профиле (§20.9)).
 - Клиент сравнивает с сервером `versionName` (семантика X.Y.Z, `src/services/app-version.ts`); `versionCode` в гейте не участвует.
 
 ```bash
