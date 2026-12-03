@@ -4,16 +4,15 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { LogOut, MessageSquare, Plus, Settings } from 'lucide-react'
 import { useState } from 'react'
 import { Outlet, useNavigate } from 'react-router-dom'
-import { useAuth } from 'react-oidc-context'
 import { chatsApi, usersApi } from '@/api/client'
 import type { Chat, User } from '@/api/types'
+import { useSession } from '@/auth/session'
 import { ChatListItem } from '@/components/ChatListItem'
 import { NewChatDialog } from '@/components/NewChatDialog'
 import { useWsStore } from '@/realtime/ws'
 import { initials } from '@/lib/format'
 
 export function ChatsLayout() {
-  const auth = useAuth()
   const navigate = useNavigate()
   const [newChatOpen, setNewChatOpen] = useState(false)
   const status = useWsStore((s) => s.status)
@@ -23,7 +22,8 @@ export function ChatsLayout() {
 
   const logout = useMutation({
     mutationFn: async () => {
-      await auth.signoutRedirect()
+      await useSession.getState().logout()
+      window.location.assign(import.meta.env.BASE_URL.replace(/\/$/, '') + '/login')
     },
   })
 

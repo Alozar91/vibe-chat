@@ -1,6 +1,7 @@
 /** Тонкий fetch-клиент /api/v1: Bearer из OIDC, 401 → silent renew → retry (§5). */
 
 import type { AuthMethods, Chat, ChatDetails, ChatMember, Call, CallTokenOut, FileOut, Invite, InviteCreated, Me, Message, PhoneVerifyStart, PhoneVerifyStatus, RegisterPhoneComplete, User } from './types'
+import { getJoinCode } from '@/auth/join'
 
 export class ApiError extends Error {
   status: number
@@ -43,6 +44,10 @@ async function request<T>(
   const headers: Record<string, string> = { ...(options.headers ?? {}) }
   const token = getToken()
   if (token) headers.Authorization = `Bearer ${token}`
+  // фейс-контроль (§19.5): X-Vibe-Join — задан на сервере → обязателен для
+  // неаутентифицированных эндпоинтов; не задан — игнорируется сервером
+  const join = getJoinCode()
+  if (join) headers['X-Vibe-Join'] = join
   if (options.json !== undefined) headers['Content-Type'] = 'application/json'
 
   const resp = await fetch(url.pathname + url.search, {

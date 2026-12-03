@@ -214,21 +214,24 @@ async def rename_user(kc_user_id: str, username: str) -> None:
 
 
 async def verify_password_direct_grant(username: str, password: str) -> bool:
-    """Подтверждение текущего пароля владельцем сессии (§20.9).
+    """Подтверждение текущего пароля владельцем сессии (§20.9, §21).
 
-    ROPC direct grant публичного клиента frontend (включён для автовхода после
-    регистрации, §5): 200 = пароль верный. Брутфорс ловит штатная brute-force
-    protection KC; не настроен Admin-секрет — роли не играет (это публичный
-    грант), но 503 если KC не отвечает вообще.
+    ROPC конфиденциальным клиентом backend-auth (§21 — публичные гранты
+    уходят; подтверждение пароля — тоже серверное). 200 = пароль верный;
+    брутфорс ловит штатная brute-force protection KC; 503 если не настроен
+    secret брокера, 502 если KC не отвечает.
     """
     settings = get_settings()
+    if not settings.keycloak_auth_client_secret:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "auth broker not configured")
     async with httpx.AsyncClient() as client:
         try:
             resp = await client.post(
                 f"{settings.keycloak_url}/realms/{settings.keycloak_realm}/protocol/openid-connect/token",
                 data={
                     "grant_type": "password",
-                    "client_id": settings.keycloak_frontend_client_id,
+                    "client_id": settings.keycloak_auth_client_id,
+                    "client_secret": settings.keycloak_auth_client_secret,
                     "username": username,
                     "password": password,
                     "scope": "openid",

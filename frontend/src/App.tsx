@@ -1,11 +1,10 @@
-/** Маршруты и auth-gate (§5): защищённая зона + /login, /register. */
+/** Маршруты и auth-gate (§21): сессия от auth-брокера, KC невидим. */
 
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
-import { useAuth } from 'react-oidc-context'
 import { configureAuthHooks } from '@/api/client'
-import { useAuthHooks, setTokenGetter } from '@/auth/oidc'
+import { ensureFreshSession, useSession, getAccessToken } from '@/auth/session'
 import { ChatPage } from '@/pages/ChatPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { PhoneCallbackPage } from '@/pages/PhoneCallbackPage'
@@ -18,30 +17,35 @@ import { connectWs, disconnectWs } from '@/realtime/ws'
 import { WsEventsBridge } from '@/components/WsEventsBridge'
 
 function AuthGate({ children }: { children: React.ReactNode }) {
-  const auth = useAuth()
-  const { get, renew } = useAuthHooks()
+  const authenticated = useSession((s) => Boolean(s.accessToken))
   const queryClient = useQueryClient()
-
-  // токен → API-клиент (вне React)
-  useEffect(() => {
-    setTokenGetter(get)
-    configureAuthHooks(get, renew)
-  }, [get, renew])
+  // boot: восстановление сессии из sessionStorage + refresh, если токен истёк
+  const [booted, setBooted] = useState(false)
 
   useEffect(() => {
-    if (auth.isAuthenticated) {
+    void ensureFreshSession().finally(() => setBooted(true))
+  }, [])
+
+  // токен → API-клиент (вне React) + renew = refresh через брокера
+  useEffect(() => {
+    const get = getAccessToken
+    configureAuthHooks(get, () => useSession.getState().refreshSingle())
+  }, [authenticated])
+
+  useEffect(() => {
+    if (authenticated) {
       void connectWs()
       return () => disconnectWs()
     }
-  }, [auth.isAuthenticated])
+  }, [authenticated])
 
-  if (auth.isLoading) {
+  if (!booted) {
     return (
       <div className="flex h-full items-center justify-center text-muted">Загрузка…</div>
     )
   }
 
-  if (!auth.isAuthenticated) {
+  if (!authenticated) {
     return <Navigate to="/login" replace />
   }
 

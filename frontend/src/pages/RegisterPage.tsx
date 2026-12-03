@@ -10,7 +10,8 @@ import { MessageSquare } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { registerWithInvite } from '@/api/client'
-import { signinResourceOwner } from '@/auth/oidc'
+import { useSession } from '@/auth/session'
+import { useNavigate } from 'react-router-dom'
 
 export function RegisterPage() {
   // код из инвайт-ссылки /register?code=… (§5); без ссылки поле пустое и необязательное
@@ -23,6 +24,8 @@ export function RegisterPage() {
   const [lastName, setLastName] = useState('')
   const [email, setEmail] = useState('')
   const [displayName, setDisplayName] = useState('')
+  const navigate = useNavigate()
+  const login = useSession((s) => s.login)
   const [autoLoginFailed, setAutoLoginFailed] = useState(false)
 
   const register = useMutation({
@@ -36,16 +39,14 @@ export function RegisterPage() {
         email: email.trim() || undefined,
         display_name: displayName.trim() || undefined,
       }),
-    // автовход: ROPC с только что введёнными credentials (пароль уходит только в KC).
-    // Полная перезагрузка, а не navigate(): AuthProvider видит пользователя только
-    // при инициализации — SPA-переход попадал в AuthGate без сессии и выкидывал
-    // на /login (набл. 2026-11-19)
+    // автовход (§21): /auth/login с теми же credentials — токены от брокера,
+    // KC невидим; SPA-navigate работает, перезагрузка страницы не нужна
     onSuccess: async () => {
-      if (await signinResourceOwner(username.trim(), password)) {
-        const base = import.meta.env.BASE_URL.replace(/\/$/, '')
-        window.location.assign(base + '/')
-      } else {
-        setAutoLoginFailed(true) // fallback: обычный вход через Keycloak
+      try {
+        await login(username.trim(), password)
+        navigate('/', { replace: true })
+      } catch {
+        setAutoLoginFailed(true) // fallback: обычный вход формой на /login
       }
     },
   })
