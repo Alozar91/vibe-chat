@@ -36,9 +36,14 @@ class Settings(BaseSettings):
     # realm-management/manage-users; пусто — регистрация выключена (503)
     keycloak_admin_client_id: str = "backend-admin"
     keycloak_admin_client_secret: str = ""
-    # Публичный клиент с direct grants (ROPC): автовход после регистрации (§5)
-    # и подтверждение текущего пароля при смене username/пароля (§20.9)
+    # Публичный клиент с direct grants (ROPC): подтверждение текущего пароля при
+    # смене username/пароля (§20.9). Клиентский ROPC (вход) уходит в §21 —
+    # остаётся только серверное использование
     keycloak_frontend_client_id: str = "frontend"
+    # Auth-брокер (§21): confidential client для ROPC сервер-сайд; пусто —
+    # брокер выключен (503 на /auth/login)
+    keycloak_auth_client_id: str = "backend-auth"
+    keycloak_auth_client_secret: str = ""
 
     # Файлы
     presign_ttl_seconds: int = 3600

@@ -46,6 +46,9 @@ services:
       APP_KEYCLOAK_AUDIENCE: backend-api
       APP_KEYCLOAK_ADMIN_CLIENT_ID: backend-admin
       APP_KEYCLOAK_ADMIN_CLIENT_SECRET: ${KC_BACKEND_ADMIN_SECRET:-change-me-backend-admin-secret}
+      # auth-брокер (§21): confidential client для ROPC сервер-сайд
+      APP_KEYCLOAK_AUTH_CLIENT_ID: backend-auth
+      APP_KEYCLOAK_AUTH_CLIENT_SECRET: ${KC_AUTH_CLIENT_SECRET:-}
       APP_LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
       APP_LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
       # путь под /chat: системный nginx → frontend-nginx (/chat/livekit/ → livekit:7880)
@@ -164,12 +167,19 @@ services:
       # секрет клиента backend-admin — тот же var, что бэкенд берёт как
       # APP_KEYCLOAK_ADMIN_CLIENT_SECRET: realm импортируется с этим секретом
       KC_BACKEND_ADMIN_SECRET: ${KC_BACKEND_ADMIN_SECRET:-change-me-backend-admin-secret}
+      # секрет клиента backend-auth (§21) — realm-export подставляет ${KC_AUTH_CLIENT_SECRET}
+      KC_AUTH_CLIENT_SECRET: ${KC_AUTH_CLIENT_SECRET:-}
       # api-key SPI phone-call-auth (§20): realm-export подставляет ${APP_PHONE_VERIFY_API_KEY}
       APP_PHONE_VERIFY_API_KEY: ${PHONE_VERIFY_API_KEY:-}
     ports:
       - "127.0.0.1:8081:8080"  # системный nginx → 8444 (server-блок) или напрямую
     volumes:
       - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+      # Данные KC (встроенный H2) в ТОМЕ: без него пересоздание контейнера
+      # стирает пользователей (инциденты 2026-11-25 и 2026-12-02). Рестарт
+      # контейнера данные и раньше сохранял (файл в fs), терялись они при
+      # recreate (compose up после правки сервиса keycloak). Том чинит и это.
+      - kc-data:/opt/keycloak/data
       # SPI входа по телефону (§20): клиент frontend-phone + флоу phone-browser
       - ./keycloak/providers/phone-verify-spi.jar:/opt/keycloak/providers/phone-verify-spi.jar:ro
 
@@ -202,3 +212,4 @@ volumes:
   pgdata:
   valkeydata:
   silodata:
+  kc-data:

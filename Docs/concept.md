@@ -751,3 +751,40 @@ Realm-артефакты (в `deploy/keycloak/`):
 - **Отвязка номера** у аккаунта без пароля — 409: сначала задайте пароль (иначе аккаунт останется без способов входа).
 - Проверка пароля ROPC'ом создаёт KC-сессию — приемлемо (MVP, браузерную cookie-сессию не даёт).
 - **KC-нюанс (26.8)**: смена username требует realm-настройки `editUsernameAllowed: true` — при false даже Admin-rename даёт `error-user-attribute-read-only`. Включено в realm-export и идемпотентно в `apply_phone_auth.py`. При `editUsernameAllowed=true` KC начинает требовать `username` в теле **любого** PUT user (иначе 400 «User name is missing») — `update_user_attributes` поэтому всегда включает текущий username.
+
+## 21. «Невидимый Keycloak» — вся авторизация внутри чата (2026-12-02, план утверждён)
+
+**Цель**: пользователь ни на вебе, ни в мп не видит Keycloak — ни редиректами на KC-страницы, ни Custom Tab'ом, ни запросами клиента к KC. Единственная публичная точка входа — наш бэкенд `/auth/*`; KC становится headless-движком аутентификации.
+
+**Что остаётся**: KC хранит учётки, выдаёт JWT, ведёт brute-force защиту, готовит почву для LDAP/Kerberos-федерации (§ «Стек»). Токены, которые получают клиенты, — те же KC JWT (`iss/aud/exp`, aud `backend-api`); валидация на бэкенде (§5.4), WS-тикеты, LiveKit room-JWT, mini-apps — без изменений.
+
+### 21.1 Точки контакта с KC сегодня → целевое состояние
+
+| Сейчас | Целевое |
+|---|---|
+| Веб, пароль: `signinRedirect()` — редирект на KC-страницу | Форма на LoginPage → `POST /auth/login` (брокер) |
+| Веб/МП, телефон §20: KC-страницы (SPI в браузере, Custom Tab) | Свои UI → `POST /auth/phone/*`; SPI переиспользуется в direct-grant режиме |
+| МП, пароль: ROPC из клиента в token endpoint KC | `POST /auth/login` (клиент в KC больше не ходит) |
+| Веб, автовход после регистрации: ROPC из браузера + перезагрузка страницы | Регистрация → `POST /auth/login` (ROPC сервер-сайд; перезагрузка не нужна) |
+| PKCE-fallback мп (Custom Tab) | Удаляется |
+| KC account console/themes | Пользователю недоступны (нет ссылок и флоу); `:8444` — админ-only |
+
+### 21.2 Auth-брокер на бэкенде (W1)
+
+- Новый конфиденциальный KC-клиент **`backend-auth`**: `directAccessGrantsEnabled=true`, `standardFlowEnabled=false`, secret в env (`KC_AUTH_CLIENT_SECRET` в server.env / `APP_KEYCLOAK_AUTH_CLIENT_SECRET` бэкенда). В `defaultClientScopes` — `backend-api` (как у `frontend`): выданные токены несут `aud=backend-api` и проходят существующую проверку без изменений.
+- `POST /auth/login {username, password}` → ROPC под капотом (`grant_type=password`, scope=openid) → `{access_token, refresh_token, expires_in, user}`; user — upsert по `sub` (как в `current_user`). Sub never changes — один идентификатор для всех способов входа.
+- `POST /auth/refresh {refresh_token}` → прокси refresh grant. `POST /auth/logout {refresh_token}` → revoke (KC OIDC logout endpoint).
+- Ошибки KC → API: `invalid_grant`/«Invalid user credentials» → 401; «Account is not fully set up» → 403 `account_not_set_up`; «Account is disabled» → 403 `account_disabled`; KC недоступен → 502. Rate-limit неуспешных попыток per-IP (10/мин, как §19.5) поверх встроенной brute-force защиты KC.
+- `/auth/register` — **не меняется** (UserOut 201); автовход = `POST /auth/login` сразу после (вместо клиентского ROPC + reload-хака). Endpoints за `require_join_code` (§19.5).
+
+### 21.3 Телефон без KC-страниц (W4–W5)
+
+Верификация (Plusofon Flash Call, webhook, `PHONE_MOCK`, таблица `phone_verifications`, SPI → бэкенд) — не меняется (§20). Меняется выпуск токенов: SPI (`kc-plusofon`, наш код) получает **direct-grant режим** — custom authenticator в Direct Grant Flow, проверяющий verification_id/цифры из grant-запроса; `POST /auth/phone/*` вызывают token endpoint сервер-сайд. Тот же `sub`, один issuer, двойные JWKS не нужны. Fallback при упоре в KC 26: бэкенд-выпуск собственных JWT + второй trust-source в `require_auth`. Браузерный flow `phone-browser` и клиенты `frontend-phone`/`mobile-phone` — вывести из использования (W6).
+
+### 21.4 Чистка (W6)
+
+Realm-export: public-клиенты `frontend`/`mobile` (direct grants off), `frontend-phone`/`mobile-phone` и flow `phone-browser` — отключить/удалить; apply-скрипт донастраивает живой стенд Admin API (§20-паттерн, KC не пересоздаём). Клиенты: удалить PKCE-машины (`oidc.ts` UserManager, `kc-auth.ts` PKCE), `kc_url` в `/server/info` → deprecated (оставить на переходный период для старых мп).
+
+### 21.5 Этапы и риски
+
+W1 (брокер, пароль) → W2 (веб) → W3 (мп пароль) → **W4 (телефон-брокер: Java-SPI, самый рискованный)** → W5 (телефон UI) → W6 (чистка). После W1–W3 KC уже невидим для основного сценария (пароль), старые флоу работают до W6 (откат безболезненный). Сброс пароля — по привязанному телефону (OTP → Admin API `reset-password`), без телефона — «обратитесь к администратору» (утверждено); e-mail-сброс отложен. Сессии/refresh — как есть (SSO-сессия KC). Закрытие `:8444` снаружи (кроме админ-IP) — отдельное решение после W6.

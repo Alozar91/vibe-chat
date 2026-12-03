@@ -249,6 +249,28 @@
         "backend-api"
       ],
       "optionalClientScopes": []
+    },
+    {
+      "clientId": "backend-auth",
+      "name": "Vibe Chat Auth Broker (§21)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "secret": "${KC_AUTH_CLIENT_SECRET}",
+      "defaultClientScopes": [
+        "basic",
+        "profile",
+        "email",
+        "roles",
+        "web-origins",
+        "backend-api"
+      ],
+      "optionalClientScopes": [],
+      "webOrigins": [],
+      "redirectUris": []
     }
   ],
   "clientScopes": [
