@@ -18,7 +18,7 @@
 - `versionName` — семантическая, `versionCode` — монотонный счётчик, **бамп на каждой release-сборке**, в **двух местах синхронно**:
   - `mobile/app.json` → `expo.version` и `expo.android.versionCode`
   - `mobile/android/app/build.gradle` → `versionCode` / `versionName` (~строки 95–96)
-- Текущее состояние: **`1.0.13` / code `14`** (`… → 1.0.12`/13 → **`1.0.13`/14**; 1.0.13 — вход через auth-брокер §21: POST /auth/login|refresh|logout, KC невидим, PKCE-fallback парольного входа удалён; 1.0.10–1.0.12 — обновление изнутри; 1.0.7–1.0.9 — фикс нативных Stack-хедеров и SafeArea chats).
+- Текущее состояние: **`1.0.15` / code `16`** (`… → 1.0.13`/14 → `1.0.14`/15 (внутр.) → **`1.0.15`/16**; 1.0.13 — вход через auth-брокер §21; 1.0.14–1.0.15 — вход по номеру внутри приложения §21.3 — без Custom Tab и KC; грабля путей apiBase без слэша).
 - Клиент сравнивает с сервером `versionName` (семантика X.Y.Z, `src/services/app-version.ts`); `versionCode` в гейте не участвует.
 
 ```bash

@@ -777,9 +777,14 @@ Realm-артефакты (в `deploy/keycloak/`):
 - Ошибки KC → API: `invalid_grant`/«Invalid user credentials» → 401; «Account is not fully set up» → 403 `account_not_set_up`; «Account is disabled» → 403 `account_disabled`; KC недоступен → 502. Rate-limit неуспешных попыток per-IP (10/мин, как §19.5) поверх встроенной brute-force защиты KC.
 - `/auth/register` — **не меняется** (UserOut 201); автовход = `POST /auth/login` сразу после (вместо клиентского ROPC + reload-хака). Endpoints за `require_join_code` (§19.5).
 
-### 21.3 Телефон без KC-страниц (W4–W5)
+### 21.3 Телефон без KC-страниц (W4–W5 — реализовано 2026-12-03)
 
-Верификация (Plusofon Flash Call, webhook, `PHONE_MOCK`, таблица `phone_verifications`, SPI → бэкенд) — не меняется (§20). Меняется выпуск токенов: SPI (`kc-plusofon`, наш код) получает **direct-grant режим** — custom authenticator в Direct Grant Flow, проверяющий verification_id/цифры из grant-запроса; `POST /auth/phone/*` вызывают token endpoint сервер-сайд. Тот же `sub`, один issuer, двойные JWKS не нужны. Fallback при упоре в KC 26: бэкенд-выпуск собственных JWT + второй trust-source в `require_auth`. Браузерный flow `phone-browser` и клиенты `frontend-phone`/`mobile-phone` — вывести из использования (W6).
+Верификация (Plusofon Flash Call, webhook, `PHONE_MOCK`, таблица `phone_verifications`) — не меняется (§20). Вход теперь полностью в приложении:
+- `POST /auth/phone/start {phone}` — аккаунт должен существовать (404 иначе); reuse verified-верификации (§20.8-семантика); `GET /auth/phone/status/{id}` — poll клиента; `POST /auth/phone/complete {verification_id}` — verified → **одноразовый OTP в Valkey (60 с)** → direct grant клиентом **`backend-phone`** (secret тот же, что у backend-auth) → токены; верификация после complete — `consumed` (410 на повтор).
+- SPI (`kc-plusofon`): аутентификатор **`phone-direct-auth`** в direct-grant флоу `phone-direct` клиента backend-phone — password-параметр = OTP, `POST /api/otp/consume` (X-Api-Key, GETDEL) → пользователь по KC-атрибуту `phoneNumber`; username из grant не используется. Регистрация фабрики — через `META-INF/services` (без неё KC молча не грузит класс).
+- **KC 26.8 грабля**: ключ binding override — **`direct_grant`** (с подчёркиванием); `directGrant` молча игнорируется (работает встроенный флоу пароля).
+- `POST /auth/phone/simulate` — только `PHONE_MOCK=true` (кнопка «Симулировать звонок» в UI; в проде 404).
+- Клиенты: мп — экран `/login-phone` (номер → «позвоните на 8-800…» tel: → poll → чаты; PKCE/Custom Tab удалены); веб — `/login-phone`, регистрация по номеру автовходится через complete (reuse); `PhoneCallbackPage`/UserManager удалены — **в браузере нет ни одного обращения к KC**.
 
 ### 21.4 Чистка (W6)
 
