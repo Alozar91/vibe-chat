@@ -16,6 +16,7 @@ interface PhoneStart {
   call_number: string
   ttl: number
   mock: boolean
+  will_register: boolean
 }
 
 interface PhoneStatus {
@@ -100,7 +101,7 @@ export function LoginPhonePage() {
       }, 3000)
     } catch (e) {
       const status = (e as { status?: number }).status
-      if (status === 404) setError('Аккаунт с этим номером не найден. Зарегистрируйтесь по номеру.')
+      if (status === 403) setError('Регистрация на этом сервере закрыта — обратитесь к администратору')
       else if (status === 429) setError('Слишком много попыток — подождите немного')
       else setError('Не удалось начать проверку — попробуйте позже')
     }
@@ -109,7 +110,7 @@ export function LoginPhonePage() {
   const simulateMutation = async () => {
     if (!info) return
     try {
-      await api.post('/phone/dev/simulate', { verification_id: info.verification_id })
+      await api.post('/auth/phone/simulate', { verification_id: info.verification_id })
     } catch {
       setError('Не удалось имитировать звонок')
     }
@@ -161,7 +162,9 @@ export function LoginPhonePage() {
               {info.call_number}
             </a>
             <div className="text-xs text-muted">
-              Сбросьте звонок после гудка — вход выполнится автоматически
+              {info.will_register
+                ? 'После звонка аккаунт будет создан автоматически'
+                : 'Сбросьте звонок после гудка — вход выполнится автоматически'}
             </div>
             <LoaderCircle className="size-4 animate-spin" />
             {info.mock ? (

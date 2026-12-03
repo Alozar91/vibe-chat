@@ -16,6 +16,7 @@ from app.main import app
 from app.services import keycloak_auth as kc_auth
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from tests.test_phone_register import FakeKCAdminFull, fake_kc_holder
 
 
 class FakeValkey:
@@ -303,12 +304,20 @@ async def test_logout_revokes(db: AsyncSession, fake_kc: FakeKC) -> None:
 
 
 @pytest.fixture
-def fake_phone_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """MOCK-верификация + Admin API: старт верификации без Plusofon."""
+def fake_phone_env(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """MOCK-верификация + Admin API + открытая регистрация (автосоздание §21.3)."""
     s = get_settings()
     monkeypatch.setattr(s, "phone_mock", True)
     monkeypatch.setattr(s, "keycloak_admin_client_secret", "kc-admin-secret")
     monkeypatch.setattr(s, "phone_verify_api_key", "test-key")
+    monkeypatch.setattr(s, "open_registration", True)
+    # register_by_phone создаёт KC-аккаунт через from_settings() — мокаем
+    import app.services.keycloak_admin as kca
+
+    fake = FakeKCAdminFull()
+    fake_kc_holder.kc = fake
+    monkeypatch.setattr(kca.KeycloakAdminClient, "from_settings", classmethod(lambda cls: fake))
+    return fake
 
 
 class FakeValkeyFull(FakeValkey):
@@ -332,23 +341,15 @@ async def test_phone_login_full_cycle(db: AsyncSession, fake_phone_env: None) ->
     fake = FakeValkeyFull()
     from app.core import valkey as valkey_core
 
-    import app.api.v1.phone_auth as phone_auth_router
-
     orig_get_valkey = valkey_core.get_valkey
     monkey_local = pytest.MonkeyPatch()
     monkey_local.setattr(valkey_core, "get_valkey", lambda: fake)
 
     async with await ac() as c:
-        # 1) старт: аккаунта с номером нет → 404
+        # 1) старт: аккаунта нет, но открытая регистрация → 201 + will_register
         r = await c.post("/api/v1/auth/phone/start", json={"phone": "79990000001"})
-        assert r.status_code == 404
-
-        # 2) создаём пользователя с номером (профиль-BD, sub любой)
-        from app.services.users import upsert_user_by_sub
-
-        u = await upsert_user_by_sub(db, sub="sub-phone", preferred_username="phoneuser")
-        u.phone = "79990000001"
-        await db.commit()
+        assert r.status_code == 201, r.text
+        assert r.json()["will_register"] is True
 
         r = await c.post("/api/v1/auth/phone/start", json={"phone": "79990000001"})
         assert r.status_code == 201, r.text
@@ -384,7 +385,7 @@ async def test_phone_login_full_cycle(db: AsyncSession, fake_phone_env: None) ->
         r = await c.post("/api/v1/auth/phone/complete", json={"verification_id": vid})
         assert r.status_code == 200, r.text
         body = r.json()
-        assert body["user"]["username"] == "phoneuser"
+        assert body["user"]["username"].startswith("user_")
         assert body["access_token"].startswith("eyJ")
 
         # 6) повторный complete → 410 (одноразовость)
@@ -409,3 +410,70 @@ async def test_phone_status_endpoint(db: AsyncSession, fake_phone_env: None) -> 
         body = r.json()
         assert body["status"] == "pending"
         assert body["call_number"].startswith("8 ")
+
+
+@pytest.mark.asyncio
+async def test_phone_auto_registration(db: AsyncSession, fake_phone_env: Any) -> None:
+    """Новый номер: start → звонок → complete → аккаунт создан и вход выполнен."""
+    fake_valkey = FakeValkeyFull()
+    import app.api.v1.phone_auth as phone_auth_router
+    from app.core import valkey as valkey_core
+
+    monkey = pytest.MonkeyPatch()
+    monkey.setattr(valkey_core, "get_valkey", lambda: fake_valkey)
+    monkey.setattr(phone_auth_router, "get_valkey", lambda: fake_valkey, raising=False)
+    async with await ac() as c:
+        r = await c.post("/api/v1/auth/phone/start", json={"phone": "79990000055"})
+        assert r.status_code == 201
+        start = r.json()
+        assert start["will_register"] is True
+        vid = start["verification_id"]
+
+        r = await c.post(
+            "/api/v1/auth/phone/simulate",
+            json={"verification_id": vid},
+            headers={"X-Api-Key": "test-key"},
+        )
+        assert r.status_code == 200
+
+        async def fake_phone_direct(username: str, otp: str) -> dict[str, Any]:
+            return {
+                "access_token": _mk_token(sub="sub-autoreg", username=username),
+                "refresh_token": "rt-autoreg",
+                "expires_in": 300,
+                "token_type": "Bearer",
+            }
+
+        import app.services.keycloak_auth as kca
+
+        orig = kca.login_phone_direct
+        kca.login_phone_direct = fake_phone_direct
+        try:
+            r = await c.post("/api/v1/auth/phone/complete", json={"verification_id": vid})
+        finally:
+            kca.login_phone_direct = orig
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["user"]["username"].startswith("user_")
+        assert body["user"]["display_name"]  # дефолт = username
+        # DB-пользователь создан с номером
+        from app.models.user import User as UserModel
+        from sqlalchemy import select as sa_select
+
+        u = (await db.scalars(sa_select(UserModel).where(UserModel.phone == "79990000055"))).first()
+        assert u is not None
+        assert u.keycloak_sub.startswith("kc-") or u.keycloak_sub  # sub от KC-аккаунта
+
+
+@pytest.mark.asyncio
+async def test_phone_closed_registration_403(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Закрытая регистрация: вход с чужого номера → 403 registration_closed."""
+    s = get_settings()
+    monkeypatch.setattr(s, "phone_mock", True)
+    monkeypatch.setattr(s, "open_registration", False)
+    async with await ac() as c:
+        r = await c.post("/api/v1/auth/phone/start", json={"phone": "79990000099"})
+        assert r.status_code == 403
+        assert r.json()["detail"] == "registration_closed"

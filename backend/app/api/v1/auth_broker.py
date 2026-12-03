@@ -20,6 +20,7 @@ from app.models.phone_verification import PhoneVerification
 from app.models.user import User
 from app.schemas.user import UserOut
 from app.services import keycloak_auth as kc_auth
+from app.services import phone_register
 from app.services import phone_verify
 from app.services.phone_verify import (
     STATUS_CONSUMED,
@@ -162,7 +163,10 @@ class PhoneStartOut(BaseModel):
     verification_id: str
     call_number: str  # номер, на который пользователь звонит со своего телефона
     ttl: int
-    mock: bool = False  # MOCK-режим: /phone/dev/simulate вместо реального звонка
+    mock: bool = False  # MOCK-режим: /auth/phone/simulate вместо реального звонка
+    # аккаунта с номером нет — после звонка он будет создан автоматически
+    # (только при открытой регистрации; иначе start → 403 registration_closed)
+    will_register: bool = False
 
 
 class PhoneStatusOut(BaseModel):
@@ -198,19 +202,20 @@ def _otp_key(code: str) -> str:
     dependencies=[Depends(require_join_code)],
 )
 async def phone_login_start(body: PhoneStartIn, db: DbDep) -> PhoneStartOut:
-    """Начать вход по номеру (§21.3): аккаунт должен существовать → верификация.
+    """Начать вход по номеру (§21.3): verified-верификация → вход/автосоздание.
 
-    Пользователь звонит на возвращённый номер со своего телефона; вебхук
-    Plusofon подтверждает (владение SIM = исходящий звонок, §20.3). MOCK:
-    статус поднимается /phone/dev/simulate. 404 — аккаунта с номером нет
-    (текст-подсказка для регистрации); 429 — rate-limit на номер (внутри
-    start_verification); 503 — phone auth не настроен.
+    Аккаунт есть → вход. Аккаунта нет → при открытой регистрации он создаётся
+    автоматически на complete (исходящий звонок доказывает владение номером);
+    при закрытой — 403 registration_closed (регистрация по номеру остаётся
+    через /auth/register/phone/* с инвайтом). 429 — rate-limit на номер;
+    503 — phone auth не настроен.
     """
     get_settings()  # noqa: F841 — конфиг читается в сервисах
     phone = phone_verify.normalize_phone(body.phone)
     user = (await db.scalars(select(User).where(User.phone == phone))).first()
-    if user is None or not user.is_active:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "no account with this phone")
+    will_register = user is None or not user.is_active
+    if will_register and not get_settings().open_registration:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "registration_closed")
     # reuse (§20.8-семантика): недавно верифицированный номер (регистрация/привязка
     # или прошлый вход в reuse-окне) — звонок не повторяем, proof-of-possession свежий
     recent = await phone_verify.recent_verified_by_phone(db, phone)
@@ -221,6 +226,7 @@ async def phone_login_start(body: PhoneStartIn, db: DbDep) -> PhoneStartOut:
         call_number=format_call_number(recent.call_number),
         ttl=int((recent.expires_at - recent.created_at).total_seconds()),
         mock=bool(get_settings().phone_mock),
+        will_register=will_register,
     )
 
 
@@ -271,6 +277,9 @@ async def phone_login_complete(body: PhoneCompleteIn, db: DbDep) -> TokenPairOut
     OTP → KC direct grant (backend-phone, SPI phone-direct-auth потребляет код
     через /api/otp/consume и находит пользователя по phoneNumber) → токены.
 
+    Аккаунта с номером нет → автосоздание (только открытая регистрация, §21.3);
+    гонка (номер заняли в ожидании звонка) → вход как владелец номера.
+
     404 — верификация/аккаунт не найден; 409 — звонок ещё не совершён;
     410 — истекла/уже использована; 502 — KC недоступен.
     """
@@ -287,7 +296,31 @@ async def phone_login_complete(body: PhoneCompleteIn, db: DbDep) -> TokenPairOut
 
     user = (await db.scalars(select(User).where(User.phone == v.phone))).first()
     if user is None or not user.is_active:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "no account with this phone")
+        # Автосоздание (§21.3): номера нет в системе, но звонок с него доказал
+        # владение — регистрируем аккаунт без пароля (§20.8-механика, без инвайта —
+        # только при открытой регистрации; иначе start уже отдал бы 403).
+        if not get_settings().open_registration:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "no account with this phone")
+        if not get_settings().keycloak_admin_client_secret:
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE, "phone registration is not configured"
+            )
+        try:
+            user = await phone_register.register_by_phone(
+                db,
+                verification_id=v.id,
+                display_name=None,
+                invite_code=None,
+                open_registration=True,
+            )
+        except HTTPException as e:
+            if e.status_code != 409:
+                raise
+            # гонка: номер зарегистрировали, пока ждали звонка, — владелец тот же:
+            # входим как него
+            user = (await db.scalars(select(User).where(User.phone == v.phone))).first()
+            if user is None:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "no account with this phone") from e
 
     # Одноразовый OTP: SPI потребляет его GETDEL'ом (§21.3); KC-сбой → код
     # живёт до TTL — повторный complete на этой же верификации сработает

@@ -32,6 +32,7 @@ interface PhoneStart {
   call_number: string;
   ttl: number;
   mock: boolean;
+  will_register: boolean;
 }
 
 interface PhoneStatus {
@@ -84,7 +85,7 @@ export default function LoginPhone() {
         if (alive.current) {
           setError(
             e instanceof ApiError && e.status === 404
-              ? "Аккаунт с этим номером не найден"
+              ? "Регистрация на этом сервере закрыта"
               : "Не удалось завершить вход — попробуйте ещё раз",
           );
           setStep("form");
@@ -109,7 +110,7 @@ export default function LoginPhone() {
       pollRef.current = setInterval(() => void poll(info.verification_id), 3000);
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) {
-        setError("Аккаунт с этим номером не найден. Зарегистрируйтесь по номеру.");
+        setError("Регистрация на этом сервере закрыта — обратитесь к администратору.");
       } else if (e instanceof ApiError && e.status === 429) {
         setError("Слишком много попыток — подождите немного");
       } else {
@@ -190,7 +191,9 @@ export default function LoginPhone() {
                 <Text style={styles.link}>нажмите, чтобы набрать</Text>
               </Pressable>
               <Text style={styles.hint}>
-                Сбросьте звонок после гудка — вход выполнится автоматически.
+                {info.will_register
+                  ? "После звонка аккаунт будет создан автоматически."
+                  : "Сбросьте звонок после гудка — вход выполнится автоматически."}
               </Text>
               <ActivityIndicator style={{ marginTop: 8 }} />
               {info.mock ? (
