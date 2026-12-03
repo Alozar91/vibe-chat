@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '@/api/client'
 import { useSession } from '@/auth/session'
+import { formatRuPhone, normalizeRuPhoneDigits } from '@/lib/format'
 import { MessageSquare } from 'lucide-react'
 
 interface PhoneStart {
@@ -136,9 +137,9 @@ export function LoginPhonePage() {
               <div className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-400">{error}</div>
             )}
             <input
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="Ваш номер (79191234567)"
+              value={formatRuPhone(phone)}
+              onChange={(e) => setPhone(normalizeRuPhoneDigits(e.target.value))}
+              placeholder="+7 (999) 123-45-67"
               inputMode="tel"
               className={inputCls}
             />

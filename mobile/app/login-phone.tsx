@@ -25,6 +25,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { ApiError, apiClient as api } from "../src/services/api-client";
 import { loginWithPhoneVerification } from "../src/services/session-service";
+import { formatRuPhone, normalizeRuPhoneDigits } from "../src/lib/format";
 import { theme, useThemedStyles } from "../src/theme";
 
 interface PhoneStart {
@@ -167,11 +168,11 @@ export default function LoginPhone() {
             <View style={styles.gap}>
               <TextInput
                 style={styles.input}
-                placeholder="Ваш номер (например 79191234567)"
+                placeholder="+7 (999) 123-45-67"
                 placeholderTextColor={theme.colors.textSecondary}
                 keyboardType="phone-pad"
-                value={phone}
-                onChangeText={setPhone}
+                value={formatRuPhone(phone)}
+                onChangeText={(t) => setPhone(normalizeRuPhoneDigits(t))}
               />
               {error ? <Text style={styles.error}>{error}</Text> : null}
               <Pressable style={[styles.button, busy && styles.buttonDisabled]} onPress={() => void start()} disabled={busy}>

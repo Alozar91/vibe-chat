@@ -12,6 +12,7 @@ import { CheckCircle2, LoaderCircle, Phone } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { registerPhoneComplete, registerPhoneStart, registerPhoneStatus } from '@/api/client'
+import { formatRuPhone, normalizeRuPhoneDigits } from '@/lib/format'
 import type { PhoneVerifyStatus } from '@/api/types'
 import { useNavigate } from 'react-router-dom'
 import { useSession } from '@/auth/session'
@@ -133,7 +134,7 @@ export function RegisterPhonePage() {
           <p className="mt-2 text-sm text-muted">
             Ваш логин: <span className="font-medium text-text">{created.username}</span>
             <br />
-            Вход — по номеру {created.phone}; логин и пароль можно задать в настройках.
+            Вход — по номеру {formatRuPhone(created.phone)}; логин и пароль можно задать в настройках.
           </p>
           <button
             onClick={() => {
@@ -194,8 +195,8 @@ export function RegisterPhonePage() {
           <label className="text-xs text-muted">
             Номер телефона
             <input
-              value={phoneInput}
-              onChange={(e) => setPhoneInput(e.target.value)}
+              value={formatRuPhone(phoneInput)}
+              onChange={(e) => setPhoneInput(normalizeRuPhoneDigits(e.target.value))}
               placeholder="+7 999 123-45-67"
               inputMode="tel"
               className={`mt-1 ${inputCls}`}

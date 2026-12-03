@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { CheckCircle2, LoaderCircle, PhoneOff, Phone } from 'lucide-react'
 import { usersApi } from '@/api/client'
+import { formatRuPhone, normalizeRuPhoneDigits } from '@/lib/format'
 import type { Me, PhoneVerifyStart, PhoneVerifyStatus } from '@/api/types'
 
 const inputCls =
@@ -109,7 +110,7 @@ export function PhoneAuthSection() {
           <>
             <div className="text-sm">
               <span className="text-muted">Номер:</span>{' '}
-              <span className="font-medium">{m?.phone}</span>
+              <span className="font-medium">{m?.phone ? formatRuPhone(m.phone) : ''}</span>
               <span className="ml-2 inline-flex items-center gap-1 text-emerald-400">
                 <CheckCircle2 className="size-4" /> подтверждён
               </span>
@@ -165,8 +166,8 @@ export function PhoneAuthSection() {
                 type="tel"
                 inputMode="tel"
                 placeholder="+7 999 000-00-00"
-                value={phoneInput}
-                onChange={(e) => setPhoneInput(e.target.value)}
+                value={formatRuPhone(phoneInput)}
+                onChange={(e) => setPhoneInput(normalizeRuPhoneDigits(e.target.value))}
                 className={`${inputCls} mt-1`}
               />
             </label>

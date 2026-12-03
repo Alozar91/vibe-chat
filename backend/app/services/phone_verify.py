@@ -78,8 +78,10 @@ def mask_phone(phone: str) -> str:
 
 
 def format_call_number(call_number: str) -> str:
-    """Номер 8-800 для показа пользователю: 8 800 XXX-XX-XX."""
+    """Номер для показа пользователю: +7 (969) 999-59-35 / 8 800 XXX-XX-XX."""
     digits = "".join(ch for ch in call_number if ch.isdigit())
+    if len(digits) == 11 and digits.startswith("7"):
+        return f"+{digits[0]} ({digits[1:4]}) {digits[4:7]}-{digits[7:9]}-{digits[9:11]}"
     if len(digits) == 11:
         return f"{digits[0]} {digits[1:4]} {digits[4:7]}-{digits[7:9]}-{digits[9:11]}"
     return call_number

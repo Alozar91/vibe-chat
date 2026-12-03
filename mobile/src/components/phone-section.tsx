@@ -10,6 +10,7 @@ import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "rea
 import { usersApi } from "../api/endpoints";
 import type { User } from "../api/types";
 import { useSession } from "../stores/session";
+import { formatRuPhone } from "../lib/format";
 import { t } from "../i18n/ru";
 import { theme, useThemedStyles } from "../theme";
 
@@ -72,7 +73,7 @@ export function PhoneSection() {
       <Text style={styles.label}>{t("profile.phone")}</Text>
       <View style={styles.phoneRow}>
         <Text style={styles.phoneText} numberOfLines={1} ellipsizeMode="middle">
-          {phone ?? t("profile.phoneNone")}
+          {phone ? formatRuPhone(phone) : t("profile.phoneNone")}
         </Text>
       </View>
       {phone ? (
