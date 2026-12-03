@@ -11,13 +11,11 @@
 import { useSession, type SessionUser } from "../stores/session";
 import { api } from "./api-client";
 import {
-  ropcLogin,
-  refreshToken,
-  revokeToken,
+  brokerLogin,
+  brokerRefresh,
+  brokerLogout,
   exchangePkceCode,
-  buildAuthorizeUrl,
   buildPhoneAuthorizeUrl,
-  createPkceSession,
   createPhoneLoginSession,
   AuthError,
   type PkceSession,
@@ -77,26 +75,10 @@ async function setupPush(): Promise<void> {
   await registerPushToken();
 }
 
-/** ROPC-логин: нативная форма → KC token endpoint → /users/me. */
+/** Вход (§21): POST /auth/login — ROPC выполняет бэкенд, KC невидим.
+ * PKCE-fallback (§3.2) удалён: клиент больше не ходит в KC парольным флоу. */
 export async function login(username: string, password: string): Promise<void> {
-  let tokens: TokenResponse;
-  try {
-    tokens = await ropcLogin(username, password);
-  } catch (e) {
-    // Fallback §3.2: ROPC отключён/недоступен (invalid_grant/403, кроме
-    // «неверный логин-пароль» и network_error) → PKCE через Custom Tab.
-    if (
-      e instanceof AuthError &&
-      e.status >= 400 &&
-      e.status < 500 &&
-      e.error !== "invalid_grant" &&
-      e.error !== "network_error"
-    ) {
-      tokens = await loginViaPkce();
-    } else {
-      throw e;
-    }
-  }
+  const tokens = await brokerLogin(username, password);
   await persistTokens(tokens, config.kcClientId);
   const user = await fetchMe(tokens.access_token);
   useSession.getState().setUser(user);
@@ -166,12 +148,6 @@ function pkceLogin(authorizeUrl: string, session: PkceSession, clientId: string)
   });
 }
 
-function loginViaPkce(): Promise<TokenResponse> {
-  return createPkceSession().then((session) =>
-    pkceLogin(buildAuthorizeUrl(session), session, config.kcClientId),
-  );
-}
-
 /** Вход по номеру телефона (§20.7): mobile-phone + phone-browser флоу.
  * Возвращает ошибку SPI как AuthError (spi_failed и т.п.) — UI показывает. */
 export async function loginByPhone(loginHint?: string): Promise<void> {
@@ -203,7 +179,7 @@ export async function restoreSession(): Promise<void> {
       useSession.getState().setAuthenticated(false);
       return;
     }
-    const tokens = await refreshToken(stored.refresh_token, stored.kc_client_id);
+    const tokens = await brokerRefresh(stored.refresh_token);
     await persistTokens(tokens, stored.kc_client_id);
     const user = await fetchMe(tokens.access_token);
     useSession.getState().setUser(user);
@@ -223,7 +199,7 @@ export async function refreshAccessToken(): Promise<string | null> {
   const stored = await loadTokens();
   if (!stored || !stored.refresh_token) return null;
   try {
-    const tokens = await refreshToken(stored.refresh_token, stored.kc_client_id);
+    const tokens = await brokerRefresh(stored.refresh_token);
     await persistTokens(tokens, stored.kc_client_id);
     return tokens.access_token;
   } catch {
@@ -239,10 +215,10 @@ export async function getAccessToken(): Promise<string | null> {
   return refreshAccessToken();
 }
 
-/** Logout: revoke → отвязка пуш-токена → очистка локального состояния (§3.2, §3.8). */
+/** Logout (§21): revoke через бэкенд → отвязка пуш-токена → очистка (§3.2, §3.8). */
 export async function logout(): Promise<void> {
   const stored = await loadTokens();
-  if (stored?.refresh_token) await revokeToken(stored.refresh_token, stored.kc_client_id);
+  if (stored?.refresh_token) await brokerLogout(stored.refresh_token);
   await unregisterPushToken(); // нужен живой access — до logoutLocal
   await logoutLocal();
 }
