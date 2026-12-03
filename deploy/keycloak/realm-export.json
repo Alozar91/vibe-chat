@@ -107,11 +107,11 @@
     {
       "clientId": "frontend",
       "name": "Vibe Chat SPA",
-      "enabled": true,
+      "enabled": false,
       "protocol": "openid-connect",
       "publicClient": true,
-      "standardFlowEnabled": true,
-      "directAccessGrantsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
       "redirectUris": [
         "http://localhost:5173/*",
         "http://localhost:3000/*",
@@ -138,11 +138,11 @@
     {
       "clientId": "mobile",
       "name": "Vibe Chat Mobile (Android, Docs/android.md §3.2)",
-      "enabled": true,
+      "enabled": false,
       "protocol": "openid-connect",
       "publicClient": true,
-      "standardFlowEnabled": true,
-      "directAccessGrantsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
       "redirectUris": [
         "vibechat://callback"
       ],
@@ -194,10 +194,10 @@
     {
       "clientId": "frontend-phone",
       "name": "Vibe Chat SPA — вход по телефону (§20; override флоу — apply_phone_auth.py)",
-      "enabled": true,
+      "enabled": false,
       "protocol": "openid-connect",
       "publicClient": true,
-      "standardFlowEnabled": true,
+      "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "redirectUris": [
         "http://localhost:5173/*",
@@ -228,10 +228,10 @@
     {
       "clientId": "mobile-phone",
       "name": "Vibe Chat Mobile — вход по телефону (§20.7; override флоу — apply_phone_auth.py)",
-      "enabled": true,
+      "enabled": false,
       "protocol": "openid-connect",
       "publicClient": true,
-      "standardFlowEnabled": true,
+      "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "redirectUris": [
         "vibechat://callback"

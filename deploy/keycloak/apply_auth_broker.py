@@ -32,6 +32,7 @@ ADMIN_SECRET = os.environ.get("KC_BACKEND_ADMIN_SECRET", "")
 AUTH_SECRET = os.environ.get("KC_AUTH_CLIENT_SECRET", "")
 
 CLIENT_ID = "backend-auth"
+LEGACY_CLIENTS = ["frontend", "mobile", "frontend-phone", "mobile-phone"]
 PHONE_CLIENT_ID = "backend-phone"
 DIRECT_FLOW = "phone-direct"
 DEFAULT_SCOPES = ["basic", "profile", "email", "roles", "web-origins", "backend-api"]
@@ -226,6 +227,13 @@ def main() -> None:
         # ВАЖНО (KC 26.8): ключ в binding overrides — «direct_grant» (с подчёркиванием);
         # «directGrant» молча игнорируется, работает встроенный флоу пароля.
         cl = api(c, "GET", "/clients?clientId=" + PHONE_CLIENT_ID).json()[0]
+        cl_full = api(c, "GET", f"/clients/{cl['id']}").json()
+        bindings = cl_full.get("authenticationFlowBindingOverrides") or {}
+        if bindings.get("direct_grant") != flow["id"] or "directGrant" in bindings:
+            cl_full["authenticationFlowBindingOverrides"] = {"direct_grant": flow["id"]}
+            api(c, "PUT", f"/clients/{cl['id']}", json=cl_full)
+            CHANGES.append(f"client {PHONE_CLIENT_ID}: bindings -> direct_grant only")
+        cl = api(c, "GET", "/clients?clientId=" + PHONE_CLIENT_ID).json()[0]
         if cl.get("authenticationFlowBindingOverrides", {}).get("direct_grant") != flow["id"]:
             cl_full = api(c, "GET", f"/clients/{cl['id']}").json()
             cl_full["authenticationFlowBindingOverrides"] = {"direct_grant": flow["id"]}
@@ -233,6 +241,18 @@ def main() -> None:
             CHANGES.append(f"client {PHONE_CLIENT_ID}: direct_grant flow bound")
         else:
             print(f"client {PHONE_CLIENT_ID}: flow bound ok")
+
+        # ── W6 (§21.4): публичные клиенты больше не используются — выключены.
+        # Токены/сессии старых приложений перестают обновляться — обновление
+        # через гейт min_version (ссылка на APK в блокирующем экране и баннере).
+        for cid in LEGACY_CLIENTS:
+            lc = api(c, "GET", "/clients?clientId=" + cid).json()
+            if lc and lc[0].get("enabled"):
+                lc[0]["enabled"] = False
+                api(c, "PUT", f"/clients/{lc[0]['id']}", json=lc[0])
+                CHANGES.append(f"client {cid}: disabled (§21.4)")
+            elif lc:
+                print(f"client {cid}: already disabled")
 
     if CHANGES:
         print("APPLIED:")

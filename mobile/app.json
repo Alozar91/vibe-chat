@@ -2,7 +2,7 @@
   "expo": {
     "name": "Vibe Chat",
     "slug": "vibe-chat",
-    "version": "1.0.15",
+    "version": "1.0.16",
     "scheme": "vibechat",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -10,7 +10,7 @@
     "newArchEnabled": true,
     "android": {
       "package": "ru.vibe.chat.app",
-      "versionCode": 16,
+      "versionCode": 17,
       "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",

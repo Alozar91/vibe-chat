@@ -5,8 +5,9 @@
  * `EXPO_PUBLIC_*` больше нет, кроме dev-override'а LiveKit (§3.12).
  *
  * Все адреса выводятся из адреса сервера: REST `{base}/api/v1`, WS `{base}/api/v1/ws`
- * (схема ws/wss по протоколу), Keycloak — из профиля (kc_url + realm). Client id
- * мобильного — константа продукта (`mobile`, §19.2 концепции).
+ * (схема ws/wss по протоколу). Client id мобильного (`kcClientId: "mobile"`) —
+ * только историческая пометка в хранилище токенов (§21.4: KC невидим, вход через
+ * auth-брокер бэкенда).
  *
  * Геттеры бросают, если профиль не выбран, — все потребители должны жить ПОСЛЕ
  * онбординга (роутинг это гарантирует: без профиля рендерится только connect).
@@ -57,10 +58,12 @@ export const config = {
     return `${wsSchemeFor(p.baseUrl)}${p.baseUrl.replace(/^https?:\/\//i, "")}/api/v1/ws`;
   },
 
+  /** @deprecated §21.4 — KC невидим; поле осталось для совместимости профиля. */
   get kcUrl(): string {
     return requireProfile().kcUrl;
   },
 
+  /** @deprecated §21.4 — см. kcUrl. */
   get kcRealm(): string {
     return requireProfile().realm;
   },
@@ -91,6 +94,7 @@ export const config = {
   },
 
   /** OAuth endpoints Keycloak (ROPC — token, PKCE fallback — authorize) */
+  /** @deprecated §21.4 — KC-token endpoint из клиента больше не вызывается. */
   get kc() {
     const base = `${this.kcUrl}/realms/${this.kcRealm}`;
     return {
