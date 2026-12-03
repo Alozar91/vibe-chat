@@ -32,6 +32,8 @@ ADMIN_SECRET = os.environ.get("KC_BACKEND_ADMIN_SECRET", "")
 AUTH_SECRET = os.environ.get("KC_AUTH_CLIENT_SECRET", "")
 
 CLIENT_ID = "backend-auth"
+PHONE_CLIENT_ID = "backend-phone"
+DIRECT_FLOW = "phone-direct"
 DEFAULT_SCOPES = ["basic", "profile", "email", "roles", "web-origins", "backend-api"]
 
 CHANGES: list[str] = []
@@ -127,6 +129,110 @@ def main() -> None:
             print("smoke ROPC: client accepts direct grant (400 invalid_grant for fake user)")
         else:
             sys.exit(f"smoke ROPC failed: {r.status_code} {r.text[:300]}")
+
+        # ── Телефонный вход (§21.3): клиент backend-phone + direct-grant флоу ──
+
+        clients = api(c, "GET", "/clients?clientId=" + PHONE_CLIENT_ID).json()
+        if clients:
+            cl = clients[0]
+            changed = []
+            if not cl.get("directAccessGrantsEnabled"):
+                cl["directAccessGrantsEnabled"] = True
+                changed.append("directAccessGrantsEnabled=true")
+            if "backend-api" not in (cl.get("defaultClientScopes") or []):
+                cl["defaultClientScopes"] = list(cl.get("defaultClientScopes") or []) + ["backend-api"]
+                changed.append("defaultClientScopes+=backend-api")
+            if changed:
+                api(c, "PUT", f"/clients/{cl['id']}", json=cl)
+                CHANGES.append(f"client {PHONE_CLIENT_ID}: " + ", ".join(changed))
+            else:
+                print(f"client {PHONE_CLIENT_ID}: ok")
+        else:
+            api(c, "POST", "/clients", json={
+                "clientId": PHONE_CLIENT_ID,
+                "name": "Vibe Chat Phone Auth Broker (§21.3)",
+                "enabled": True,
+                "protocol": "openid-connect",
+                "publicClient": False,
+                "standardFlowEnabled": False,
+                "directAccessGrantsEnabled": True,
+                "serviceAccountsEnabled": False,
+                "secret": AUTH_SECRET,
+                "defaultClientScopes": DEFAULT_SCOPES,
+                "optionalClientScopes": [],
+                "webOrigins": [],
+                "redirectUris": [],
+            })
+            CHANGES.append(f"client {PHONE_CLIENT_ID}: created")
+
+        # Флоу phone-direct: исполнение phone-direct-auth (REQUIRED)
+        flows = api(c, "GET", "/authentication/flows").json()
+        flow = next((f for f in flows if f.get("alias") == DIRECT_FLOW), None)
+        if flow is None:
+            api(c, "POST", "/authentication/flows", json={
+                "alias": DIRECT_FLOW,
+                "description": "Телефонный вход §21.3: OTP из /auth/phone/complete, SPI consumes",
+                "providerId": "basic-flow",
+                "topLevel": True,
+                "builtIn": False,
+            })
+            CHANGES.append(f"flow {DIRECT_FLOW}: created")
+            flows = api(c, "GET", "/authentication/flows").json()
+            flow = next(f for f in flows if f.get("alias") == DIRECT_FLOW)
+        else:
+            print(f"flow {DIRECT_FLOW}: exists (id={flow['id']})")
+
+        execs = api(c, "GET", f"/authentication/flows/{DIRECT_FLOW}/executions").json()
+        spi_exec = next((e for e in execs if e.get("providerId") == "phone-direct-auth"), None)
+        if spi_exec is None:
+            # KC 26.8: POST /authentication/executions принимает ПОЛНЫЙ representation
+            # с parentFlow (форма {"provider": ...} из старых версий отвергается);
+            # провайдер должен быть загружен (см. META-INF/services в jar)
+            api(c, "POST", "/authentication/executions", json={
+                "authenticator": "phone-direct-auth",
+                "authenticatorFlow": False,
+                "requirement": "REQUIRED",
+                "priority": 10,
+                "parentFlow": flow["id"],
+            })
+            execs = api(c, "GET", f"/authentication/flows/{DIRECT_FLOW}/executions").json()
+            spi_exec = next((e for e in execs if e.get("providerId") == "phone-direct-auth"), None)
+            if spi_exec is None:
+                sys.exit("execution phone-direct-auth: creation failed")
+            CHANGES.append("execution phone-direct-auth: added")
+        if spi_exec and spi_exec.get("requirement") != "REQUIRED":
+            api(c, "PUT", f"/authentication/executions/{spi_exec['id']}", json={
+                "requirement": "REQUIRED",
+            })
+            CHANGES.append("execution phone-direct-auth: REQUIRED")
+
+        # Конфиг execution'а: URL сервиса верификации + API-key (как у browser-SPI)
+        verify_url = os.environ.get("VERIFY_SERVICE_URL", "http://backend:8000")
+        api_key = os.environ.get("PHONE_VERIFY_API_KEY", "")
+        if spi_exec:
+            detail = api(c, "GET", f"/authentication/executions/{spi_exec['id']}").json()
+            cfg_uuid = detail.get("authenticatorConfig")
+            current = api(c, "GET", f"/authentication/config/{cfg_uuid}").json() if cfg_uuid else None
+            if current and (current.get("config") or {}).get("serviceApiKey") == api_key:
+                print("execution phone-direct-auth: config ok")
+            elif api_key:
+                api(c, "POST", f"/authentication/executions/{spi_exec['id']}/config", json={
+                    "alias": "vibe-phone-direct",
+                    "config": {"verificationServiceUrl": verify_url, "serviceApiKey": api_key},
+                })
+                CHANGES.append("execution phone-direct-auth: config set")
+
+        # Привязка directGrant-флоу к клиенту backend-phone (PUT резолвит по ID).
+        # ВАЖНО (KC 26.8): ключ в binding overrides — «direct_grant» (с подчёркиванием);
+        # «directGrant» молча игнорируется, работает встроенный флоу пароля.
+        cl = api(c, "GET", "/clients?clientId=" + PHONE_CLIENT_ID).json()[0]
+        if cl.get("authenticationFlowBindingOverrides", {}).get("direct_grant") != flow["id"]:
+            cl_full = api(c, "GET", f"/clients/{cl['id']}").json()
+            cl_full["authenticationFlowBindingOverrides"] = {"direct_grant": flow["id"]}
+            api(c, "PUT", f"/clients/{cl['id']}", json=cl_full)
+            CHANGES.append(f"client {PHONE_CLIENT_ID}: direct_grant flow bound")
+        else:
+            print(f"client {PHONE_CLIENT_ID}: flow bound ok")
 
     if CHANGES:
         print("APPLIED:")

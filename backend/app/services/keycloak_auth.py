@@ -107,20 +107,6 @@ async def refresh_token(refresh_token: str) -> dict[str, Any]:
     return result
 
 
-async def revoke_refresh(refresh_token: str) -> None:
-    """Revoke refresh-токена (OIDC logout endpoint). Best-effort: сбой логируется,
-    204 клиенту не мешает (сессия на клиенте всё равно чистится)."""
-    data = _client_auth() | {"refresh_token": refresh_token}
-    try:
-        async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
-            r = await client.post(_logout_url(), data=data)
-    except httpx.HTTPError:
-        logger.exception("keycloak logout endpoint unreachable")
-        return
-    if r.status_code >= 300:
-        logger.warning("keycloak revoke failed: %s %s", r.status_code, r.text[:200])
-
-
 def decode_unverified(access_token: str) -> dict[str, Any]:
     """Клеймы access-токена БЕЗ проверки подписи (§21.2).
 
@@ -137,3 +123,52 @@ def decode_unverified(access_token: str) -> dict[str, Any]:
             "verify_iss": False,
         },
     )
+
+
+async def login_phone_direct(username: str, otp_code: str) -> dict[str, Any]:
+    """Телефонный вход (§21.3): direct grant клиентом `backend-phone`.
+
+    password = одноразовый код из Valkey: SPI-аутентификатор phone-direct-auth
+    потребляет его через /api/otp/consume и находит пользователя по KC-атрибуту
+    phoneNumber. Ошибки маппятся как у парольного входа; invalid_grant здесь —
+    сбой SPI/кода, а не неверный пароль пользователя.
+    """
+    settings = get_settings()
+    if not settings.keycloak_auth_client_secret:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "auth broker not configured")
+    data = {
+        "grant_type": "password",
+        "client_id": settings.keycloak_phone_client_id,
+        "client_secret": settings.keycloak_auth_client_secret,
+        "username": username,
+        "password": otp_code,
+        "scope": "openid",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
+            r = await client.post(_token_url(), data=data)
+    except httpx.HTTPError:
+        logger.exception("keycloak token endpoint unreachable")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "keycloak unavailable") from None
+    if r.status_code != 200:
+        try:
+            body: dict[str, Any] = r.json()
+        except ValueError:
+            body = {}
+        raise _map_token_error(r.status_code, body)
+    result: dict[str, Any] = r.json()
+    return result
+
+
+async def revoke_refresh(refresh_token: str) -> None:
+    """Revoke refresh-токена (OIDC logout endpoint). Best-effort: сбой логируется,
+    204 клиенту не мешает (сессия на клиенте всё равно чистится)."""
+    data = _client_auth() | {"refresh_token": refresh_token}
+    try:
+        async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
+            r = await client.post(_logout_url(), data=data)
+    except httpx.HTTPError:
+        logger.exception("keycloak logout endpoint unreachable")
+        return
+    if r.status_code >= 300:
+        logger.warning("keycloak revoke failed: %s %s", r.status_code, r.text[:200])

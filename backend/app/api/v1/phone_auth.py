@@ -123,13 +123,30 @@ async def spi_status(
     )
 
 
+@internal_router.post("/api/otp/consume")
+async def otp_consume(
+    body: dict[str, Any], _: None = Depends(require_verify_api_key)
+) -> dict[str, Any]:
+    """Потребление одноразового OTP телефонного входа (§21.3): GETDEL — код
+    живёт один вызов. SPI phone-direct-auth ищет пользователя по phoneNumber
+    из ответа. 404 — кода нет (истёк/уже использован)."""
+    code = str(body.get("code", ""))
+    if not code:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "code is required")
+    from app.core import valkey as valkey_core
+
+    raw = await valkey_core.get_valkey().getdel(f"phone-login:{code}")
+    if not raw:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "otp not found or already consumed")
+    parsed: dict[str, Any] = json.loads(raw)
+    return parsed
+
+
 # --- Профиль: привязка/отвязка номера ---
 
 
 @router.post("/users/me/phone/verify", response_model=PhoneVerifyStartOut)
-async def start_phone_bind(
-    body: PhoneVerifyStartIn, me: UserDep, db: DbDep
-) -> PhoneVerifyStartOut:
+async def start_phone_bind(body: PhoneVerifyStartIn, me: UserDep, db: DbDep) -> PhoneVerifyStartOut:
     """Начать привязку номера (§20.2): верификация принадлежит текущему юзеру."""
     _phone_auth_configured()
     v = await start_verification(db, phone_raw=body.phone, user_id=me.id)
@@ -141,9 +158,7 @@ async def start_phone_bind(
 
 
 @router.get("/users/me/phone/verify/{verification_id}", response_model=PhoneVerifyStatusOut)
-async def phone_bind_status(
-    verification_id: str, me: UserDep, db: DbDep
-) -> PhoneVerifyStatusOut:
+async def phone_bind_status(verification_id: str, me: UserDep, db: DbDep) -> PhoneVerifyStatusOut:
     v = await get_for_user(db, verification_id, me.id)
     st = status_of(v)
     return PhoneVerifyStatusOut(
@@ -211,9 +226,14 @@ async def register_phone_status(verification_id: str, db: DbDep) -> PhoneVerifyS
     if v is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "verification not found")
     st = status_of(v)
-    ttl_left = max(0, int((v.expires_at - datetime.now(UTC)).total_seconds())) if st != "expired" else 0
+    ttl_left = (
+        max(0, int((v.expires_at - datetime.now(UTC)).total_seconds())) if st != "expired" else 0
+    )
     return PhoneVerifyStatusOut(
-        verification_id=v.id, status=st, call_number=format_call_number(v.call_number), ttl_left=ttl_left
+        verification_id=v.id,
+        status=st,
+        call_number=format_call_number(v.call_number),
+        ttl_left=ttl_left,
     )
 
 
@@ -223,7 +243,9 @@ async def register_phone_status(verification_id: str, db: DbDep) -> PhoneVerifyS
     status_code=201,
     dependencies=[Depends(require_join_code)],
 )
-async def register_phone_complete(body: RegisterPhoneCompleteIn, db: DbDep) -> RegisterPhoneCompleteOut:
+async def register_phone_complete(
+    body: RegisterPhoneCompleteIn, db: DbDep
+) -> RegisterPhoneCompleteOut:
     """Создание аккаунта по verified-верификации (без пароля, §20.8).
 
     Инвайт потребляется атомарно здесь; KC-аккаунт без пароля с атрибутом
@@ -253,7 +275,9 @@ def _webhook_ip_allowed(request: Request) -> bool:
     Первый элемент XFF — реальный клиент с точки зрения nginx; сам nginx
     находится в доверенной сети (127.0.0.1/docker), его IP не подделать.
     """
-    allowed = {ip.strip() for ip in get_settings().phone_webhook_allowed_ips.split(",") if ip.strip()}
+    allowed = {
+        ip.strip() for ip in get_settings().phone_webhook_allowed_ips.split(",") if ip.strip()
+    }
     xff = request.headers.get("x-forwarded-for", "")
     ip = xff.split(",")[0].strip() if xff else (request.client.host if request.client else "")
     return ip in allowed
@@ -271,7 +295,9 @@ def _parse_webhook_fields(raw: bytes, content_type: str) -> dict[str, Any]:
             if isinstance(parsed, dict):
                 fields = parsed
         except ValueError:
-            fields = {k: v[0] for k, v in urllib.parse.parse_qs(raw.decode("utf-8", "replace")).items()}
+            fields = {
+                k: v[0] for k, v in urllib.parse.parse_qs(raw.decode("utf-8", "replace")).items()
+            }
     return fields
 
 
@@ -290,7 +316,8 @@ async def plusofon_webhook(request: Request, db: DbDep) -> dict[str, Any]:
     raw = await request.body()
     fields = _parse_webhook_fields(raw, request.headers.get("content-type", "?"))
     logger.info(
-        "webhook: ctype=%s fields=%s", request.headers.get("content-type", "?"),
+        "webhook: ctype=%s fields=%s",
+        request.headers.get("content-type", "?"),
         list(fields.keys()),
     )
 
@@ -298,9 +325,7 @@ async def plusofon_webhook(request: Request, db: DbDep) -> dict[str, Any]:
     if not key:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "webhook has no key field")
 
-    v = (
-        await db.scalars(select(PhoneVerification).where(PhoneVerification.key == key))
-    ).first()
+    v = (await db.scalars(select(PhoneVerification).where(PhoneVerification.key == key))).first()
     if v is None:
         logger.warning("webhook with unknown key=%s", str(key)[:6])
         raise HTTPException(status.HTTP_404_NOT_FOUND, "verification key not found")
@@ -353,7 +378,9 @@ async def simulate_call(
         stmt = phone_verify.latest_pending_by_phone(normalize_phone(body.phone))
         v = (await db.scalars(stmt)).first()
     else:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "verification_id or phone required")
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "verification_id or phone required"
+        )
     if v is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "verification not found")
     if status_of(v) != STATUS_PENDING:

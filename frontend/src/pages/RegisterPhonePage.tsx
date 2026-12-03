@@ -3,8 +3,8 @@
  *   1) номер (+ инвайт-код из ссылки) → POST /auth/register/phone/start → звонок
  *   2) poll статуса (3 с) до verified
  *   3) POST /auth/register/phone/complete → аккаунт (username автогенерируется)
- *   4) автовход по телефону — signinPhoneRedirect(login_hint): SPI вернёт ту же
- *      verified-верификацию (§20.8 reuse) — второго звонка не будет
+ *   4) автовход (§21.3) — POST /auth/phone/complete с той же verified-верификацией
+ *      (§20.8 reuse) — второго звонка не будет; KC невидим
  */
 
 import { useMutation } from '@tanstack/react-query'
@@ -12,8 +12,9 @@ import { CheckCircle2, LoaderCircle, Phone } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { registerPhoneComplete, registerPhoneStart, registerPhoneStatus } from '@/api/client'
-import type { PhoneVerifyStatus, RegisterPhoneComplete } from '@/api/types'
-import { signinPhoneRedirect } from '@/auth/oidc'
+import type { PhoneVerifyStatus } from '@/api/types'
+import { useNavigate } from 'react-router-dom'
+import { useSession } from '@/auth/session'
 
 const inputCls =
   'w-full rounded-lg border border-border bg-panel-2 px-3 py-2 text-sm outline-none focus:border-accent'
@@ -27,7 +28,17 @@ function normalizePhone(v: string): string {
 
 type Step = 'form' | 'call' | 'done'
 
+interface CreatedAccount {
+  id: string
+  username: string
+  display_name: string
+  phone: string
+  verification_id: string
+}
+
 export function RegisterPhonePage() {
+  const navigate = useNavigate()
+  const loginPhone = useSession((s) => s.loginPhone)
   const [params] = useSearchParams()
   const urlCode = params.get('code') ?? ''
   const [inviteCode, setInviteCode] = useState(urlCode)
@@ -35,7 +46,7 @@ export function RegisterPhonePage() {
   const [displayName, setDisplayName] = useState('')
   const [step, setStep] = useState<Step>('form')
   const [, setStatus] = useState<PhoneVerifyStatus | null>(null)
-  const [created, setCreated] = useState<RegisterPhoneComplete | null>(null)
+  const [created, setCreated] = useState<CreatedAccount | null>(null)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const stopPolling = () => {
@@ -55,7 +66,8 @@ export function RegisterPhonePage() {
       registerPhoneComplete(verificationId, displayName.trim() || undefined, inviteCode.trim() || undefined),
     onSuccess: (u) => {
       stopPolling()
-      setCreated(u)
+      // verification_id сохраняем для автовхода (§21.3 reuse, §20.8)
+      setCreated({ ...u, verification_id: complete.variables ?? '' })
       setStep('done')
     },
   })
@@ -124,7 +136,16 @@ export function RegisterPhonePage() {
             Вход — по номеру {created.phone}; логин и пароль можно задать в настройках.
           </p>
           <button
-            onClick={() => signinPhoneRedirect(created.phone)}
+            onClick={() => {
+              if (created?.verification_id) {
+                void loginPhone(created.verification_id)
+                  .then(() => navigate('/', { replace: true }))
+                  .catch(() => {
+                    // reuse-окно истекло — вход по номеру со звонком
+                    navigate('/login-phone')
+                  })
+              }
+            }}
             className="mt-5 flex w-full items-center justify-center gap-2 rounded-lg bg-accent py-2 text-sm font-medium text-white hover:bg-accent-hover"
           >
             <Phone className="size-4" /> Войти в чат

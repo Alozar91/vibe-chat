@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     # брокер выключен (503 на /auth/login)
     keycloak_auth_client_id: str = "backend-auth"
     keycloak_auth_client_secret: str = ""
+    # Телефонный вход (§21.3): confidential client с direct-grant флоу
+    # phone-direct (аутентификатор SPI consumes OTP из Valkey); секрет — тот же,
+    # что у backend-auth (оба клиента только серверные)
+    keycloak_phone_client_id: str = "backend-phone"
 
     # Файлы
     presign_ttl_seconds: int = 3600

@@ -7,7 +7,7 @@ import { configureAuthHooks } from '@/api/client'
 import { ensureFreshSession, useSession, getAccessToken } from '@/auth/session'
 import { ChatPage } from '@/pages/ChatPage'
 import { LoginPage } from '@/pages/LoginPage'
-import { PhoneCallbackPage } from '@/pages/PhoneCallbackPage'
+import { LoginPhonePage } from '@/pages/LoginPhonePage'
 import { RegisterPage } from '@/pages/RegisterPage'
 import { RegisterPhonePage } from '@/pages/RegisterPhonePage'
 import { SettingsPage } from '@/pages/SettingsPage'
@@ -62,7 +62,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
-      <Route path="/phone-callback" element={<PhoneCallbackPage />} />
+      <Route path="/login-phone" element={<LoginPhonePage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/register-phone" element={<RegisterPhonePage />} />
       <Route

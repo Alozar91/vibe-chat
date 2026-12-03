@@ -13,7 +13,6 @@ import { useSession } from "../src/stores/session";
 import { useRealtime } from "../src/stores/realtime";
 import { theme, useThemedStyles, useThemeStore } from "../src/theme";
 import { t } from "../src/i18n/ru";
-import { handlePkceRedirect } from "../src/services/session-service";
 import Connect from "./connect";
 import { installPushHandlers } from "../src/services/push-service";
 import {
@@ -59,18 +58,6 @@ export default function RootLayout() {
     if (pushRef.current) return;
     pushRef.current = true;
     void installPushHandlers();
-  }, []);
-
-  // PKCE-fallback (§3.2): redirect vibechat://callback приходит deep link'ом.
-  // openAuthSessionAsync обычно сам возвращает URL, но cold-start (процесс убит
-  // пока открыт Custom Tab) доставляет redirect только через Linking.
-  useEffect(() => {
-    const sub = Linking.addEventListener("url", ({ url }) => {
-      if (url.startsWith("vibechat://")) {
-        handlePkceRedirect(url).catch(() => {});
-      }
-    });
-    return () => sub.remove();
   }, []);
 
   // Диспетчер realtime — один раз (§3.3: одна точка диспетчеризации)

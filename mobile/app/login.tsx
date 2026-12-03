@@ -2,9 +2,7 @@
  * Экран входа (этап 2, Docs/android.md §3.2): нативная форма, ROPC.
  * Пароль не покидает приложение, кроме как в KC token endpoint (direct grant).
  *
- * Вход по номеру (§20.7): разворачивает поле телефона → Custom Tab с флоу
- * mobile-phone (phone-browser, §20) → звонок → сессия. Ошибки SPI KC
- * показывает в браузере; в приложение приходит redirect с error / отмена.
+ * Вход по номеру (§21.3) — отдельный экран /login-phone, без браузера и KC.
  */
 
 import { useState } from "react";
@@ -21,7 +19,7 @@ import {
 import { router } from "expo-router";
 import { ApiError } from "../src/services/api-client";
 import { AuthError } from "../src/services/kc-auth";
-import { login, loginByPhone } from "../src/services/session-service";
+import { login } from "../src/services/session-service";
 import { theme, useThemedStyles } from "../src/theme";
 
 export default function Login() {
@@ -29,8 +27,6 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [phoneOpen, setPhoneOpen] = useState(false);
-  const [phone, setPhone] = useState("");
   const styles = useStyles();
 
   const submit = async () => {
@@ -52,32 +48,6 @@ export default function Login() {
         setError("Нет соединения с бэкендом");
       } else {
         setError("Ошибка входа");
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const submitPhone = async () => {
-    // SPI нормализует (7XXXXXXXXXX); передаём как ввели без пробелов —
-    // невалидный номер SPI покажет свою ошибку в браузере.
-    const hint = phone.replace(/[^\d+]/g, "") || undefined;
-    setBusy(true);
-    setError(null);
-    try {
-      await loginByPhone(hint);
-      router.replace("/(app)/chats");
-    } catch (e) {
-      if (e instanceof AuthError) {
-        if (e.error === "phone_login_cancelled" || e.error === "pkce_cancelled") {
-          setError("Вход по номеру отменён");
-        } else if (e.error === "network_error") {
-          setError("Keycloak недоступен — проверьте сеть");
-        } else {
-          setError(`Ошибка входа: ${e.errorDescription}`);
-        }
-      } else {
-        setError("Ошибка входа по номеру");
       }
     } finally {
       setBusy(false);
@@ -117,33 +87,11 @@ export default function Login() {
 
       <Pressable
         style={styles.phoneToggle}
-        onPress={() => {
-          setPhoneOpen((v) => !v);
-          setError(null);
-        }}
+        onPress={() => router.push("/login-phone")}
         disabled={busy}
       >
-        <Text style={styles.link}>{phoneOpen ? "Войти по логину" : "Войти по номеру телефона"}</Text>
+        <Text style={styles.link}>Войти по номеру телефона</Text>
       </Pressable>
-
-      {phoneOpen ? (
-        <View style={styles.phoneBlock}>
-          <Text style={styles.phoneHint}>
-            Позвоните на номер, который покажет страница подтверждения, — вход выполнится автоматически.
-          </Text>
-          <TextInput
-            style={styles.input}
-            placeholder="Ваш номер (например 79191234567)"
-            keyboardType="phone-pad"
-            value={phone}
-            onChangeText={setPhone}
-            editable={!busy}
-          />
-          <Pressable style={[styles.button, busy && styles.buttonDisabled]} onPress={submitPhone} disabled={busy}>
-            {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Продолжить</Text>}
-          </Pressable>
-        </View>
-      ) : null}
 
       <Pressable onPress={() => router.push("/register")} disabled={busy}>
         <Text style={styles.link}>Создать аккаунт</Text>

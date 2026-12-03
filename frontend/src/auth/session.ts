@@ -36,6 +36,7 @@ interface SessionState {
   refreshToken?: string
   user: SessionUser | null
   login: (username: string, password: string) => Promise<void>
+  loginPhone: (verificationId: string) => Promise<void>
   refresh: () => Promise<void>
   refreshSingle: () => Promise<void>
   logout: () => Promise<void>
@@ -72,13 +73,20 @@ export const useSession = create<SessionState>((set, get) => ({
   ...loadPersisted(),
 
   login: async (username, password) => {
-    const tokens = await authRequest<Tokens>('/auth/login', {
+    const body = await authRequest<Tokens & { user?: SessionUser }>('/auth/login', {
       username: username.trim(),
       password,
     })
-    // user прикладывается к /auth/login (upsert по sub на бэкенде)
-    const body = tokens as Tokens & { user?: SessionUser }
-    set({ accessToken: tokens.access_token, refreshToken: tokens.refresh_token, user: body.user ?? null })
+    set({ accessToken: body.access_token, refreshToken: body.refresh_token, user: body.user ?? null })
+    persist(get())
+  },
+
+  /** Вход по номеру (§21.3): POST /auth/phone/complete (verified-верификация). */
+  loginPhone: async (verificationId) => {
+    const body = await authRequest<Tokens & { user?: SessionUser }>('/auth/phone/complete', {
+      verification_id: verificationId,
+    })
+    set({ accessToken: body.access_token, refreshToken: body.refresh_token, user: body.user ?? null })
     persist(get())
   },
 

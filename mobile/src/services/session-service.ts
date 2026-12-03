@@ -9,17 +9,12 @@
  */
 
 import { useSession, type SessionUser } from "../stores/session";
-import { api } from "./api-client";
+import { api, apiClient } from "./api-client";
 import {
   brokerLogin,
   brokerRefresh,
   brokerLogout,
-  exchangePkceCode,
-  buildPhoneAuthorizeUrl,
-  createPhoneLoginSession,
   AuthError,
-  type PkceSession,
-  type PhoneLoginSession,
 } from "./kc-auth";
 import { config } from "./config";
 import { clearTokens, loadTokens, saveTokens } from "./token-storage";
@@ -86,89 +81,18 @@ export async function login(username: string, password: string): Promise<void> {
   void setupPush();
 }
 
-// ── PKCE-fallback (§3.2): Custom Tab → vibechat://callback → обмен кода ────
-// sessionStorage для verifier/state — не Keystore (краткоживущие, только на
-// время флоу); глубже UI-слоя не идём: openAuthSessionAsync открывает Chrome
-// Custom Tab и ждёт redirect на vibechat://callback.
-// Два клиента на одном redirect_uri (§20.7): основной mobile (fallback) и
-// mobile-phone (вход по номеру) — различаем по state, обмен — своим client_id.
-
-interface PendingPkce {
-  session: PkceSession;
-  clientId: string;
-  resolve: (tokens: TokenResponse) => void;
-  reject: (e: unknown) => void;
-}
-
-let pendingPkce: PendingPkce | null = null;
-
-/** Завершение PKCE-флоу: вызывается из deep link (app/_layout.tsx). */
-export async function handlePkceRedirect(url: string): Promise<void> {
-  if (!pendingPkce) return;
-  const pending = pendingPkce;
-  pendingPkce = null;
-  try {
-    const params = new URL(url).searchParams;
-    const error = params.get("error");
-    if (error) {
-      throw new AuthError(error, params.get("error_description") ?? "PKCE failed", 400);
-    }
-    const code = params.get("code");
-    const state = params.get("state");
-    if (!code) throw new AuthError("invalid_request", "Нет code в redirect", 400);
-    if (state !== pending.session.state) {
-      throw new AuthError("invalid_grant", "state mismatch (CSRF)", 400);
-    }
-    const tokens = await exchangePkceCode(code, pending.session.verifier, pending.clientId);
-    pending.resolve(tokens);
-  } catch (e) {
-    pending.reject(e);
-  }
-}
-
-function pkceLogin(authorizeUrl: string, session: PkceSession, clientId: string): Promise<TokenResponse> {
-  // expo-web-browser импорт ленивый: модуль тяжёлый, в основном флоу (ROPC) не нужен
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const { openAuthSessionAsync } = require("expo-web-browser");
-  return new Promise<TokenResponse>((resolve, reject) => {
-    pendingPkce = { session, clientId, resolve, reject };
-    openAuthSessionAsync(authorizeUrl, "vibechat://callback")
-      .then((result: { type: string; url?: string }) => {
-        if (result.type !== "success" || !result.url) {
-          if (pendingPkce?.session.state === session.state) pendingPkce = null;
-          reject(new AuthError("pkce_cancelled", "Вход через браузер отменён", 0));
-          return;
-        }
-        void handlePkceRedirect(result.url);
-      })
-      .catch((e: unknown) => {
-        if (pendingPkce?.session.state === session.state) pendingPkce = null;
-        reject(e);
-      });
+/** Вход по номеру (§21.3): POST /auth/phone/complete c verified-верификацией
+ * (старт/опрос — в UI, app/login-phone.tsx); токены от брокера, KC невидим. */
+export async function loginWithPhoneVerification(verificationId: string): Promise<void> {
+  const tokens = await apiClient.post<TokenResponse>("/auth/phone/complete", {
+    verification_id: verificationId,
   });
-}
-
-/** Вход по номеру телефона (§20.7): mobile-phone + phone-browser флоу.
- * Возвращает ошибку SPI как AuthError (spi_failed и т.п.) — UI показывает. */
-export async function loginByPhone(loginHint?: string): Promise<void> {
-  const flow: PhoneLoginSession = await createPhoneLoginSession(loginHint);
-  let tokens: TokenResponse;
-  try {
-    tokens = await pkceLogin(buildPhoneAuthorizeUrl(flow), flow.session, PHONE_KC_CLIENT_ID);
-  } catch (e) {
-    if (e instanceof AuthError && e.error === "pkce_cancelled") {
-      throw new AuthError("phone_login_cancelled", "Вход по номеру отменён", 0);
-    }
-    throw e;
-  }
-  await persistTokens(tokens, PHONE_KC_CLIENT_ID);
+  await persistTokens(tokens, config.kcClientId);
   const user = await fetchMe(tokens.access_token);
   useSession.getState().setUser(user);
   useSession.getState().setAuthenticated(true);
   void setupPush();
 }
-
-const PHONE_KC_CLIENT_ID = "mobile-phone";
 
 /** Холодный старт: refresh из Keystore → /users/me. Не бросает — просто разлогинивает. */
 export async function restoreSession(): Promise<void> {

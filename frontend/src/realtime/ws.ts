@@ -1,7 +1,7 @@
 /** WS-состояние (§9): соединение, живые события, typing, presence — Zustand. */
 
 import { create } from 'zustand'
-import { getAccessToken } from '@/auth/oidc'
+import { getAccessToken } from '@/auth/session'
 import type { WsEvent } from '@/api/types'
 
 export type ConnStatus = 'connecting' | 'open' | 'closed'

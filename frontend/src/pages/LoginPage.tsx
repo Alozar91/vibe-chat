@@ -7,7 +7,6 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Link } from 'react-router-dom'
 import { MessageSquare, Phone, Smartphone } from 'lucide-react'
-import { signinPhoneRedirect } from '@/auth/oidc'
 import { useSession } from '@/auth/session'
 import { getJoinCode, setJoinCode } from '@/auth/join'
 
@@ -113,14 +112,13 @@ export function LoginPage() {
           >
             {busy ? 'Вход…' : 'Войти'}
           </button>
-          <button
-            type="button"
-            onClick={() => signinPhoneRedirect()}
+          <Link
+            to="/login-phone"
             className="flex items-center justify-center gap-2 rounded-lg border border-border py-2 text-sm text-muted hover:border-accent hover:text-text"
           >
             <Phone className="size-4" />
             Войти по телефону
-          </button>
+          </Link>
           <Link
             to="/register"
             className="rounded-lg border border-border py-2 text-center text-sm text-muted hover:border-accent hover:text-text"

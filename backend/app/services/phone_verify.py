@@ -35,11 +35,13 @@ def _require_kc_admin_secret() -> None:
 STATUS_PENDING = "pending"
 STATUS_VERIFIED = "verified"
 STATUS_EXPIRED = "expired"
+STATUS_CONSUMED = "consumed"
 
 
 def _aware(dt: datetime) -> datetime:
     """Naive → UTC (SQLite в тестах отдаёт naive; в prod PG — aware)."""
     return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt
+
 
 logger = logging.getLogger("vibe.phone")
 
@@ -159,7 +161,10 @@ async def start_verification(
     await db.commit()
     logger.info(
         "verification started: id=%s phone=%s user=%s mock=%s",
-        v.id, mask_phone(phone), user_id, settings.phone_mock,
+        v.id,
+        mask_phone(phone),
+        user_id,
+        settings.phone_mock,
     )
     return v
 
@@ -188,6 +193,15 @@ async def mark_verified(db: AsyncSession, v: PhoneVerification) -> bool:
     v.verified_at = datetime.now(UTC)
     await db.commit()
     return True
+
+
+async def mark_consumed(db: AsyncSession, v: PhoneVerification) -> None:
+    """verified → consumed (§21.3): верификация одноразовая для входа —
+    повторный complete с тем же id невозможен (verification_id уходит
+    на клиент и мог быть скомпрометирован)."""
+    if v.status == STATUS_VERIFIED:
+        v.status = STATUS_CONSUMED
+        await db.commit()
 
 
 async def get_for_user(db: AsyncSession, verification_id: str, user_id: str) -> PhoneVerification:
@@ -242,21 +256,15 @@ async def bind_phone(db: AsyncSession, me: User, verification_id: str) -> User:
 
     v = await get_for_user(db, verification_id, me.id)
     if status_of(v) != STATUS_VERIFIED:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, f"verification is {status_of(v)}"
-        )
+        raise HTTPException(status.HTTP_409_CONFLICT, f"verification is {status_of(v)}")
     phone = v.phone
 
-    taken = (
-        await db.scalars(select(User).where(User.phone == phone, User.id != me.id))
-    ).first()
+    taken = (await db.scalars(select(User).where(User.phone == phone, User.id != me.id))).first()
     if taken is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, "phone already bound to another user")
 
     if not me.keycloak_sub:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, "account is not linked to Keycloak"
-        )
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "account is not linked to Keycloak")
 
     prev_phone, prev_verified_at = me.phone, me.phone_verified_at
     me.phone = phone
@@ -289,9 +297,7 @@ async def unbind_phone(db: AsyncSession, me: User) -> User:
     if not me.phone:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "phone is not bound")
     if not me.keycloak_sub:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, "account is not linked to Keycloak"
-        )
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "account is not linked to Keycloak")
     _require_kc_admin_secret()
     if not await kca.has_password(me.keycloak_sub):
         raise HTTPException(

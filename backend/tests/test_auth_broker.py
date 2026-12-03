@@ -297,3 +297,115 @@ async def test_logout_revokes(db: AsyncSession, fake_kc: FakeKC) -> None:
         r = await c.post("/api/v1/auth/logout", json={"refresh_token": "rt-alice"})
         assert r.status_code == 204
         assert fake_kc.revoked == ["rt-alice"]
+
+
+# --- /auth/phone/* (§21.3) ---
+
+
+@pytest.fixture
+def fake_phone_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """MOCK-верификация + Admin API: старт верификации без Plusofon."""
+    s = get_settings()
+    monkeypatch.setattr(s, "phone_mock", True)
+    monkeypatch.setattr(s, "keycloak_admin_client_secret", "kc-admin-secret")
+    monkeypatch.setattr(s, "phone_verify_api_key", "test-key")
+
+
+class FakeValkeyFull(FakeValkey):
+    def __init__(self) -> None:
+        self.store: dict[str, str] = {}
+
+    async def set(self, key: str, value: str, ex: int | None = None, nx: bool = False) -> Any:
+        self.store[key] = value
+        return "OK"
+
+    async def get(self, key: str) -> str | None:
+        return self.store.get(key)
+
+    async def getdel(self, key: str) -> str | None:
+        return self.store.pop(key, None)
+
+
+@pytest.mark.asyncio
+async def test_phone_login_full_cycle(db: AsyncSession, fake_phone_env: None) -> None:
+    """start → simulate → complete → токены; повторный complete → 410."""
+    fake = FakeValkeyFull()
+    from app.core import valkey as valkey_core
+
+    import app.api.v1.phone_auth as phone_auth_router
+
+    orig_get_valkey = valkey_core.get_valkey
+    monkey_local = pytest.MonkeyPatch()
+    monkey_local.setattr(valkey_core, "get_valkey", lambda: fake)
+
+    async with await ac() as c:
+        # 1) старт: аккаунта с номером нет → 404
+        r = await c.post("/api/v1/auth/phone/start", json={"phone": "79990000001"})
+        assert r.status_code == 404
+
+        # 2) создаём пользователя с номером (профиль-BD, sub любой)
+        from app.services.users import upsert_user_by_sub
+
+        u = await upsert_user_by_sub(db, sub="sub-phone", preferred_username="phoneuser")
+        u.phone = "79990000001"
+        await db.commit()
+
+        r = await c.post("/api/v1/auth/phone/start", json={"phone": "79990000001"})
+        assert r.status_code == 201, r.text
+        start = r.json()
+        assert start["mock"] is True
+        vid = start["verification_id"]
+
+        # 3) complete до звонка → 409
+        r = await c.post("/api/v1/auth/phone/complete", json={"verification_id": vid})
+        assert r.status_code == 409
+
+        # 4) simulate звонка (webhook-эмуляция, MOCK)
+        api_key = get_settings().phone_verify_api_key
+        assert api_key, "PHONE_VERIFY_API_KEY должен быть задан в тест-конфиге"
+        r = await c.post(
+            "/api/v1/phone/dev/simulate",
+            json={"verification_id": vid},
+            headers={"X-Api-Key": api_key},
+        )
+        assert r.status_code == 200, r.text
+
+        # 5) complete → токены (KC скоумотрен: login_phone_direct)
+        async def fake_phone_direct(username: str, otp: str) -> dict[str, Any]:
+            assert fake.get(f"phone-login:{otp}"), "OTP должен быть в Valkey"
+            return {
+                "access_token": _mk_token(sub="sub-phone", username=username),
+                "refresh_token": "rt-phone",
+                "expires_in": 300,
+                "token_type": "Bearer",
+            }
+
+        monkey_local.setattr(kc_auth, "login_phone_direct", fake_phone_direct)
+        r = await c.post("/api/v1/auth/phone/complete", json={"verification_id": vid})
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["user"]["username"] == "phoneuser"
+        assert body["access_token"].startswith("eyJ")
+
+        # 6) повторный complete → 410 (одноразовость)
+        r = await c.post("/api/v1/auth/phone/complete", json={"verification_id": vid})
+        assert r.status_code == 410
+    monkey_local.undo()
+    valkey_core.get_valkey = orig_get_valkey
+
+
+@pytest.mark.asyncio
+async def test_phone_status_endpoint(db: AsyncSession, fake_phone_env: None) -> None:
+    from app.services.users import upsert_user_by_sub
+
+    u = await upsert_user_by_sub(db, sub="sub-ph2", preferred_username="phoneuser2")
+    u.phone = "79990000002"
+    await db.commit()
+    async with await ac() as c:
+        r = await c.post("/api/v1/auth/phone/start", json={"phone": "79990000002"})
+        vid = r.json()["verification_id"]
+        r = await c.get(f"/api/v1/auth/phone/status/{vid}")
+        assert r.status_code == 200
+        body = r.json()
+        assert body["status"] == "pending"
+        assert body["call_number"].startswith("8 ")
