@@ -786,9 +786,9 @@ Realm-артефакты (в `deploy/keycloak/`):
 - `POST /auth/phone/simulate` — только `PHONE_MOCK=true` (кнопка «Симулировать звонок» в UI; в проде 404).
 - Клиенты: мп — экран `/login-phone` (номер → «позвоните на 8-800…» tel: → poll → чаты; PKCE/Custom Tab удалены); веб — `/login-phone`, регистрация по номеру автовходится через complete (reuse); `PhoneCallbackPage`/UserManager удалены — **в браузере нет ни одного обращения к KC**.
 
-### 21.4 Чистка (W6)
+### 21.4 Чистка (W6 — реализовано 2026-12-03)
 
-Realm-export: public-клиенты `frontend`/`mobile` (direct grants off), `frontend-phone`/`mobile-phone` и flow `phone-browser` — отключить/удалить; apply-скрипт донастраивает живой стенд Admin API (§20-паттерн, KC не пересоздаём). Клиенты: удалить PKCE-машины (`oidc.ts` UserManager, `kc-auth.ts` PKCE), `kc_url` в `/server/info` → deprecated (оставить на переходный период для старых мп).
+Realm-export: public-клиенты `frontend`/`mobile`/`frontend-phone`/`mobile-phone` — **enabled=false** (и в realm-export для чистых установок, и на живом стенде через apply-скрипт); клиент `mobile` исторически нужен был старым сборкам для ROPC — после min_version=1.0.15 (форсированное обновление через блокирующий экран/баннер) не нужен. `kc_url` в `/server/info` — **deprecated, но оставлен**: старые сборки строят из него token-endpoint, а текущая мп валидирует его в онбординге (`server-profile`). Клиенты: PKCE-машины удалены полностью (мп и веб), `config.kc*` — deprecated-заглушки. Снаружи KC остаётся только admin-консоль (:8444) — вопрос её закрытия снаружи (кроме админ-IP) отдельно.
 
 ### 21.5 Этапы и риски
 
