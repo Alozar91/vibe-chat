@@ -4,7 +4,10 @@ import { CallOverlay } from "../../src/components/call-overlay";
 export default function AppLayout() {
   return (
     <>
-      <Stack>
+      {/* Все экраны — headerShown: false (глобально + на каждом); у каждого
+          свой кастомный заголовок; нативный хедер на edge-to-edge уезжает
+          под статус-бар (§9 android.md) */}
+      <Stack screenOptions={{ headerShown: false }}>
         {/* Все экраны — headerShown: false: у каждого свой кастомный заголовок;
             нативный хедер на edge-to-edge уезжает под статус-бар (§9 android.md) */}
         <Stack.Screen name="chats" options={{ headerShown: false }} />

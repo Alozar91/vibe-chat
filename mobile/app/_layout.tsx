@@ -102,7 +102,10 @@ export default function RootLayout() {
           {versionLatest && !bannerDismissed ? (
             <UpdateBanner latest={versionLatest} onDismiss={() => setBannerDismissed(true)} />
           ) : null}
-          <Stack>
+          {/* headerShown:false глобально (§9 android.md): у всех экранов свои
+              заголовки; нативный хедер на edge-to-edge уезжает под статус-бар.
+              screenOptions закрывает И новые роуты без явной декларации */}
+          <Stack screenOptions={{ headerShown: false }}>
             <Stack.Screen name="index" options={{ headerShown: false }} />
             {/* login/register: свои заголовки в экране; нативный хедер Stack
                 (title + стрелка) рисуется под статус-баром (edge-to-edge,
