@@ -22,3 +22,8 @@ Thumbs.db
 .idea/
 .vscode/
 deploy/secrets/
+
+# локальные артефакты стенда (не код)
+.pi/
+/vibe-chat/
+frontend/icons.svg
