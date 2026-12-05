@@ -1,7 +1,8 @@
 /** Диалог информации о группе (этап 12): переименование, участники, роли, добавление, исключение, владение. */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Crown, Search, Shield, UserPlus, X } from 'lucide-react'
+import { Crown, Search, Shield, Trash2, UserPlus, X } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 import { useState } from 'react'
 import { chatsApi, usersApi } from '@/api/client'
 import type { ChatDetails } from '@/api/types'
@@ -25,9 +26,19 @@ export function GroupInfoDialog({ chat, meId, onClose }: Props) {
   const [adding, setAdding] = useState(false)
   const [q, setQ] = useState('')
 
+  const navigate = useNavigate()
   const myRole = chat.members.find((m) => m.user_id === meId)?.role
   const isOwner = myRole === 'owner'
   const isAdmin = myRole === 'owner' || myRole === 'admin'
+
+  const deleteChat = useMutation({
+    mutationFn: () => chatsApi.delete(chat.id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['chats'] })
+      onClose()
+      navigate('/', { replace: true })
+    },
+  })
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ['chat', chat.id] })
@@ -235,6 +246,19 @@ export function GroupInfoDialog({ chat, meId, onClose }: Props) {
             )
           })}
         </div>
+
+        {isOwner ? (
+          <button
+            onClick={() => {
+              if (window.confirm('Удалить чат? Он исчезнет у всех участников.')) deleteChat.mutate()
+            }}
+            disabled={deleteChat.isPending}
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-red-500/40 py-2 text-sm text-red-400 hover:bg-red-500/10 disabled:opacity-40"
+          >
+            <Trash2 className="size-4" />
+            Удалить чат
+          </button>
+        ) : null}
       </div>
     </div>
   )
